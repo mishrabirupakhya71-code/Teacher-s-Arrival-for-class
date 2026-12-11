@@ -1,0 +1,554 @@
+{
+  "entities": {
+    "UserPrivate": {
+      "title": "UserPrivate",
+      "description": "Private student or admin account record containing email PII, accessible only to the owner and verified admins.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "batch": {
+          "type": "string",
+          "enum": ["BSC_BED", "BCOM_BED", "BA_BED"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "email", "batch", "createdAt", "updatedAt"]
+    },
+    "UserPublicProfile": {
+      "title": "UserPublicProfile",
+      "description": "Non-PII public student profile for display names and batch membership.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "batch": {
+          "type": "string",
+          "enum": ["BSC_BED", "BCOM_BED", "BA_BED"]
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "batch", "updatedAt"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Trusted marker document granting admin privileges to a specific user UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "grantedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "grantedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "email", "grantedByUid", "grantedAt"]
+    },
+    "AdminEmailGrant": {
+      "title": "AdminEmailGrant",
+      "description": "Pre-authorized or active admin role grant keyed by normalized lowercase email address.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 5,
+          "maxLength": 160
+        },
+        "note": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 100
+        },
+        "grantedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "grantedByEmail": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "grantedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["email", "note", "grantedByUid", "grantedByEmail", "grantedAt"]
+    },
+    "Subject": {
+      "title": "Subject",
+      "description": "Admin-managed subject entry belonging to one of the three batches.",
+      "type": "object",
+      "properties": {
+        "batch": {
+          "type": "string",
+          "enum": ["BSC_BED", "BCOM_BED", "BA_BED"]
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "code": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 24
+        },
+        "defaultTeacher": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 60
+        },
+        "createdByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["batch", "name", "code", "defaultTeacher", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "Classroom": {
+      "title": "Classroom",
+      "description": "Admin-managed campus classroom or lab directory entry.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "location": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 60
+        },
+        "capacity": {
+          "type": "integer"
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "createdByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["name", "location", "capacity", "active", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "TimetableSlot": {
+      "title": "TimetableSlot",
+      "description": "Weekly scheduled period imported from a printed timetable or entered manually by an admin.",
+      "type": "object",
+      "properties": {
+        "batch": {
+          "type": "string",
+          "enum": ["BSC_BED", "BCOM_BED", "BA_BED"]
+        },
+        "dayOfWeek": {
+          "type": "integer"
+        },
+        "startTime": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 5,
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+        },
+        "endTime": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 5,
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+        },
+        "subjectName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "subjectCode": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 24
+        },
+        "teacherName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 60
+        },
+        "roomLabel": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40
+        },
+        "updatedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "batch",
+        "dayOfWeek",
+        "startTime",
+        "endTime",
+        "subjectName",
+        "subjectCode",
+        "teacherName",
+        "roomLabel",
+        "updatedByUid",
+        "updatedAt"
+      ]
+    },
+    "ClassSession": {
+      "title": "ClassSession",
+      "description": "Live or completed classroom arrival alert with volunteer naming, headcount, attendance flag, tags, and peer verification counts.",
+      "type": "object",
+      "properties": {
+        "batch": {
+          "type": "string",
+          "enum": ["BSC_BED", "BCOM_BED", "BA_BED"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["live", "ended", "false_alarm"]
+        },
+        "subjectName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 80
+        },
+        "subjectCode": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 24
+        },
+        "teacherName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 60
+        },
+        "roomLabel": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40
+        },
+        "approxStudents": {
+          "type": "integer"
+        },
+        "tags": {
+          "type": "array"
+        },
+        "note": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 200
+        },
+        "attendanceStarted": {
+          "type": "boolean"
+        },
+        "attendanceStartedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "attendanceStartedByName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 80
+        },
+        "namedByUid": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128
+        },
+        "namedByName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 80
+        },
+        "reportedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "reportedByName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "startedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "endedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "endedByName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 80
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "confirmCount": {
+          "type": "integer"
+        },
+        "falseAlarmCount": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "batch",
+        "status",
+        "subjectName",
+        "subjectCode",
+        "teacherName",
+        "roomLabel",
+        "approxStudents",
+        "tags",
+        "note",
+        "attendanceStarted",
+        "attendanceStartedByName",
+        "namedByUid",
+        "namedByName",
+        "reportedByUid",
+        "reportedByName",
+        "startedAt",
+        "endedByName",
+        "updatedAt",
+        "confirmCount",
+        "falseAlarmCount"
+      ]
+    },
+    "SessionVote": {
+      "title": "SessionVote",
+      "description": "Single peer verification or false-alarm flag cast by a student on a live class session.",
+      "type": "object",
+      "properties": {
+        "voterUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "voterName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "voteType": {
+          "type": "string",
+          "enum": ["confirm", "false_alarm"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["voterUid", "voterName", "voteType", "createdAt"]
+    },
+    "BatchRoom": {
+      "title": "BatchRoom",
+      "description": "Batch-scoped classroom or lab entry (used for parallel Major/Minor rooms) proposed by students and approved by batch admins before going live.",
+      "type": "object",
+      "properties": {
+        "batch": {
+          "type": "string",
+          "enum": ["BSC_BED", "BCOM_BED", "BA_BED"]
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "subjectGroup": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 60
+        },
+        "location": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 60
+        },
+        "capacity": {
+          "type": "integer"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved", "rejected"]
+        },
+        "proposedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "proposedByName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "approvedByUid": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128
+        },
+        "approvedByName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 80
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "batch",
+        "name",
+        "subjectGroup",
+        "location",
+        "capacity",
+        "status",
+        "proposedByUid",
+        "proposedByName",
+        "approvedByUid",
+        "approvedByName",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserPrivate" },
+      "description": "Private user documents storing email and locked registered batch (owner and admin read only)."
+    },
+    "/userProfiles/{userId}": {
+      "schema": { "$ref": "#/entities/UserPublicProfile" },
+      "description": "Public non-PII student display profiles."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Admin role directory managed strictly by verified admins."
+    },
+    "/adminEmails/{emailId}": {
+      "schema": { "$ref": "#/entities/AdminEmailGrant" },
+      "description": "Email-based admin role grants and pre-authorized admin invites."
+    },
+    "/classrooms/{roomId}": {
+      "schema": { "$ref": "#/entities/Classroom" },
+      "description": "Shared campus classroom and lab directory managed by admins."
+    },
+    "/batches/{batchId}/rooms/{roomId}": {
+      "schema": { "$ref": "#/entities/BatchRoom" },
+      "description": "Batch-scoped multi-room entries (Major/Minor split rooms) proposed by students and approved by admins."
+    },
+    "/batches/{batchId}/subjects/{subjectId}": {
+      "schema": { "$ref": "#/entities/Subject" },
+      "description": "Batch-scoped subject catalog managed by admins."
+    },
+    "/batches/{batchId}/timetableSlots/{slotId}": {
+      "schema": { "$ref": "#/entities/TimetableSlot" },
+      "description": "Batch-scoped weekly timetable slots imported from printed timetables or edited by admins."
+    },
+    "/batches/{batchId}/sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/ClassSession" },
+      "description": "Batch-scoped live and historical teacher-arrival class sessions (writable only by registered members of that batch or admins)."
+    },
+    "/batches/{batchId}/sessions/{sessionId}/votes/{voterUid}": {
+      "schema": { "$ref": "#/entities/SessionVote" },
+      "description": "Per-student anti-prank peer confirmation or false-alarm vote subcollection (writable only by registered members of that batch or admins)."
+    }
+  }
+}

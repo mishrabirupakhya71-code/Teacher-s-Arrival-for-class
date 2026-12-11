@@ -1,0 +1,95 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-display: "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    background-color: #070b14;
+    color: #f1f5f9;
+    color-scheme: dark;
+  }
+
+  body {
+    min-height: 100dvh;
+    background-color: #070b14;
+    background-image:
+      radial-gradient(ellipse 75% 45% at 15% -5%, rgba(16, 185, 129, 0.14), transparent 60%),
+      radial-gradient(ellipse 65% 40% at 88% 0%, rgba(56, 189, 248, 0.11), transparent 58%);
+    background-attachment: fixed;
+  }
+
+  h1, h2, h3 {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+}
+
+.glass-card {
+  background: linear-gradient(155deg, rgba(255, 255, 255, 0.065) 0%, rgba(255, 255, 255, 0.025) 100%);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow: 0 12px 32px -16px rgba(0, 0, 0, 0.65);
+}
+
+.glass-card-elevated {
+  background: linear-gradient(155deg, rgba(255, 255, 255, 0.09) 0%, rgba(15, 23, 42, 0.72) 100%);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  box-shadow: 0 20px 44px -18px rgba(0, 0, 0, 0.78);
+}
+
+.glass-panel {
+  background: rgba(11, 17, 30, 0.84);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border-color: rgba(255, 255, 255, 0.09);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.pb-safe {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+/* Mobile battery & GPU optimization: avoid fixed-background full repaints and heavy multi-card blur layers */
+@media (max-width: 768px) {
+  body {
+    background-attachment: scroll;
+  }
+
+  .glass-card {
+    background: linear-gradient(155deg, rgba(17, 25, 42, 0.92) 0%, rgba(11, 17, 30, 0.94) 100%);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  .glass-card-elevated {
+    background: linear-gradient(155deg, rgba(20, 30, 50, 0.95) 0%, rgba(11, 17, 30, 0.96) 100%);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  .glass-panel {
+    background: rgba(11, 17, 30, 0.94);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

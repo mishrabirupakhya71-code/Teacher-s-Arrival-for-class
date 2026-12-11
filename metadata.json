@@ -1,0 +1,6 @@
+{
+  "name": "ClassBell",
+  "description": "Real-time classroom teacher-arrival alerts, attendance notifications, and printed timetable tracker for B.Sc. B.Ed., B.Com. B.Ed., and B.A. B.Ed. students.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

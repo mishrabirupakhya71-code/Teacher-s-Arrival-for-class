@@ -1,0 +1,654 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Phase 3: Reusable Hardened Global Helpers
+    // -------------------------------------------------------------------------
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerifiedUser() &&
+        request.auth.token.email == 'mishrabirupakhya71@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (
+        isVerifiedUser() && (
+          exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+          (
+            request.auth.token.email is string &&
+            exists(/databases/$(database)/documents/adminEmails/$(request.auth.token.email.lower()))
+          )
+        )
+      );
+    }
+
+    function isValidEmailId(emailId) {
+      return emailId is string &&
+        emailId.size() >= 5 &&
+        emailId.size() <= 160 &&
+        emailId == emailId.lower() &&
+        emailId.matches('^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$');
+    }
+
+    function isValidId(id) {
+      return id is string &&
+        id.size() >= 1 &&
+        id.size() <= 128 &&
+        id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidBatch(batch) {
+      return batch is string && batch in ['BSC_BED', 'BCOM_BED', 'BA_BED'];
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidTimeHHMM(val) {
+      return val is string &&
+        val.size() == 5 &&
+        val.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$');
+    }
+
+    function isValidTags(tags) {
+      return tags is list &&
+        tags.size() <= 6 &&
+        tags.hasOnly(['regular', 'quiz', 'lab', 'room_change', 'cancelled', 'free_period']) &&
+        (tags.size() == 0 || tags[0] is string);
+    }
+
+    // Master Gate: Verifies student belongs to the target batch
+    function isBatchMember(batchId) {
+      return isVerifiedUser() &&
+        isValidBatch(batchId) &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.batch == batchId;
+    }
+
+    function canWriteBatch(batchId) {
+      return isAdmin() || isBatchMember(batchId);
+    }
+
+    // -------------------------------------------------------------------------
+    // Validation Blueprints (Called on BOTH create and update)
+    // -------------------------------------------------------------------------
+    function isValidUserPrivate(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'batch', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'email', 'batch', 'createdAt', 'updatedAt']) &&
+        data.uid == userId &&
+        isValidId(data.uid) &&
+        isValidString(data.displayName, 1, 80) &&
+        isValidString(data.email, 3, 160) &&
+        isValidBatch(data.batch) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidUserPublic(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'batch', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'batch', 'updatedAt']) &&
+        data.uid == userId &&
+        isValidId(data.uid) &&
+        isValidString(data.displayName, 1, 80) &&
+        isValidBatch(data.batch) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAdminDoc(data, adminUid) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'grantedByUid', 'grantedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'email', 'grantedByUid', 'grantedAt']) &&
+        data.uid == adminUid &&
+        isValidId(data.uid) &&
+        isValidString(data.displayName, 1, 80) &&
+        isValidString(data.email, 3, 160) &&
+        isValidId(data.grantedByUid) &&
+        data.grantedAt is timestamp;
+    }
+
+    function isValidAdminEmailDoc(data, emailId) {
+      return data.keys().hasAll(['email', 'note', 'grantedByUid', 'grantedByEmail', 'grantedAt']) &&
+        data.keys().hasOnly(['email', 'note', 'grantedByUid', 'grantedByEmail', 'grantedAt']) &&
+        data.email == emailId &&
+        isValidEmailId(data.email) &&
+        isValidString(data.note, 0, 100) &&
+        isValidId(data.grantedByUid) &&
+        isValidString(data.grantedByEmail, 3, 160) &&
+        data.grantedAt is timestamp;
+    }
+
+    function isValidClassroom(data) {
+      return data.keys().hasAll(['name', 'location', 'capacity', 'active', 'createdByUid', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['name', 'location', 'capacity', 'active', 'createdByUid', 'createdAt', 'updatedAt']) &&
+        isValidString(data.name, 1, 40) &&
+        isValidString(data.location, 0, 60) &&
+        data.capacity is int && data.capacity >= 1 && data.capacity <= 500 &&
+        data.active is bool &&
+        isValidId(data.createdByUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidBatchRoom(data, batchId) {
+      return data.keys().hasAll([
+          'batch', 'name', 'subjectGroup', 'location', 'capacity', 'status',
+          'proposedByUid', 'proposedByName', 'approvedByUid', 'approvedByName',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'batch', 'name', 'subjectGroup', 'location', 'capacity', 'status',
+          'proposedByUid', 'proposedByName', 'approvedByUid', 'approvedByName',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.batch == batchId &&
+        isValidBatch(data.batch) &&
+        isValidString(data.name, 1, 40) &&
+        isValidString(data.subjectGroup, 0, 60) &&
+        isValidString(data.location, 0, 60) &&
+        data.capacity is int && data.capacity >= 1 && data.capacity <= 500 &&
+        data.status is string && data.status in ['pending', 'approved', 'rejected'] &&
+        isValidId(data.proposedByUid) &&
+        isValidString(data.proposedByName, 1, 80) &&
+        isValidString(data.approvedByUid, 0, 128) &&
+        isValidString(data.approvedByName, 0, 80) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSubject(data, batchId) {
+      return data.keys().hasAll(['batch', 'name', 'code', 'defaultTeacher', 'createdByUid', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['batch', 'name', 'code', 'defaultTeacher', 'createdByUid', 'createdAt', 'updatedAt']) &&
+        data.batch == batchId &&
+        isValidBatch(data.batch) &&
+        isValidString(data.name, 1, 80) &&
+        isValidString(data.code, 0, 24) &&
+        isValidString(data.defaultTeacher, 0, 60) &&
+        isValidId(data.createdByUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTimetableSlot(data, batchId) {
+      return data.keys().hasAll([
+          'batch', 'dayOfWeek', 'startTime', 'endTime',
+          'subjectName', 'subjectCode', 'teacherName', 'roomLabel',
+          'updatedByUid', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'batch', 'dayOfWeek', 'startTime', 'endTime',
+          'subjectName', 'subjectCode', 'teacherName', 'roomLabel',
+          'updatedByUid', 'updatedAt'
+        ]) &&
+        data.batch == batchId &&
+        isValidBatch(data.batch) &&
+        data.dayOfWeek is int && data.dayOfWeek >= 1 && data.dayOfWeek <= 6 &&
+        isValidTimeHHMM(data.startTime) &&
+        isValidTimeHHMM(data.endTime) &&
+        isValidString(data.subjectName, 1, 80) &&
+        isValidString(data.subjectCode, 0, 24) &&
+        isValidString(data.teacherName, 0, 60) &&
+        isValidString(data.roomLabel, 0, 40) &&
+        isValidId(data.updatedByUid) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidClassSession(data, batchId) {
+      return data.keys().hasAll([
+          'batch', 'status', 'subjectName', 'subjectCode', 'teacherName',
+          'roomLabel', 'approxStudents', 'tags', 'note',
+          'attendanceStarted', 'attendanceStartedByName',
+          'namedByUid', 'namedByName',
+          'reportedByUid', 'reportedByName',
+          'startedAt', 'endedByName', 'updatedAt',
+          'confirmCount', 'falseAlarmCount'
+        ]) &&
+        data.keys().hasOnly([
+          'batch', 'status', 'subjectName', 'subjectCode', 'teacherName',
+          'roomLabel', 'approxStudents', 'tags', 'note',
+          'attendanceStarted', 'attendanceStartedAt', 'attendanceStartedByName',
+          'namedByUid', 'namedByName',
+          'reportedByUid', 'reportedByName',
+          'startedAt', 'endedAt', 'endedByName', 'updatedAt',
+          'confirmCount', 'falseAlarmCount'
+        ]) &&
+        data.batch == batchId &&
+        isValidBatch(data.batch) &&
+        data.status is string && data.status in ['live', 'ended', 'false_alarm'] &&
+        isValidString(data.subjectName, 0, 80) &&
+        isValidString(data.subjectCode, 0, 24) &&
+        isValidString(data.teacherName, 0, 60) &&
+        isValidString(data.roomLabel, 0, 40) &&
+        data.approxStudents is int && data.approxStudents >= 0 && data.approxStudents <= 300 &&
+        isValidTags(data.tags) &&
+        isValidString(data.note, 0, 200) &&
+        data.attendanceStarted is bool &&
+        (!('attendanceStartedAt' in data) || data.attendanceStartedAt == null || data.attendanceStartedAt is timestamp) &&
+        isValidString(data.attendanceStartedByName, 0, 80) &&
+        isValidString(data.namedByUid, 0, 128) &&
+        isValidString(data.namedByName, 0, 80) &&
+        isValidId(data.reportedByUid) &&
+        isValidString(data.reportedByName, 1, 80) &&
+        data.startedAt is timestamp &&
+        (!('endedAt' in data) || data.endedAt == null || data.endedAt is timestamp) &&
+        isValidString(data.endedByName, 0, 80) &&
+        data.updatedAt is timestamp &&
+        data.confirmCount is int && data.confirmCount >= 0 && data.confirmCount <= 500 &&
+        data.falseAlarmCount is int && data.falseAlarmCount >= 0 && data.falseAlarmCount <= 500;
+    }
+
+    function isValidSessionVote(data, voterUid) {
+      return data.keys().hasAll(['voterUid', 'voterName', 'voteType', 'createdAt']) &&
+        data.keys().hasOnly(['voterUid', 'voterName', 'voteType', 'createdAt']) &&
+        data.voterUid == voterUid &&
+        isValidId(data.voterUid) &&
+        isValidString(data.voterName, 1, 80) &&
+        data.voteType is string && data.voteType in ['confirm', 'false_alarm'] &&
+        data.createdAt is timestamp;
+    }
+
+    // -------------------------------------------------------------------------
+    // /users/{userId} — Private PII (Batch locked after registration; Admin can reassign)
+    // -------------------------------------------------------------------------
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserPrivate(incoming(), userId) &&
+        incoming().email == request.auth.token.email &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isValidUserPrivate(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().email == existing().email &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'batch', 'updatedAt'])
+          ) || (
+            isOwner(userId) &&
+            incoming().batch == existing().batch &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt'])
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // /userProfiles/{userId} — Public Non-PII Profiles
+    // -------------------------------------------------------------------------
+    match /userProfiles/{userId} {
+      allow get: if isSignedIn() && isValidId(userId);
+      allow list: if isSignedIn() && resource.data.batch in ['BSC_BED', 'BCOM_BED', 'BA_BED'];
+
+      allow create: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserPublic(incoming(), userId) &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isValidUserPublic(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().updatedAt == request.time && (
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'batch', 'updatedAt'])
+          ) || (
+            isOwner(userId) &&
+            incoming().batch == existing().batch &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt'])
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // /admins/{adminUid} — RBAC Admin Directory
+    // -------------------------------------------------------------------------
+    match /admins/{adminUid} {
+      allow get: if isSignedIn() && isValidId(adminUid) && (isOwner(adminUid) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isVerifiedUser() &&
+        isValidId(adminUid) &&
+        isValidAdminDoc(incoming(), adminUid) &&
+        incoming().grantedByUid == request.auth.uid &&
+        incoming().grantedAt == request.time &&
+        isAdmin();
+
+      allow update: if false;
+
+      allow delete: if isVerifiedUser() &&
+        isValidId(adminUid) &&
+        isAdmin() &&
+        existing().email != 'mishrabirupakhya71@gmail.com';
+    }
+
+    // -------------------------------------------------------------------------
+    // /adminEmails/{emailId} — Email-Based Admin Grants & Invites
+    // -------------------------------------------------------------------------
+    match /adminEmails/{emailId} {
+      allow get: if isVerifiedUser() && isValidEmailId(emailId) && (
+        (request.auth.token.email is string && request.auth.token.email.lower() == emailId) ||
+        isAdmin()
+      );
+      allow list: if isAdmin();
+
+      allow create: if isVerifiedUser() &&
+        isValidEmailId(emailId) &&
+        isValidAdminEmailDoc(incoming(), emailId) &&
+        incoming().grantedByUid == request.auth.uid &&
+        incoming().grantedAt == request.time &&
+        isAdmin();
+
+      allow update: if false;
+
+      allow delete: if isVerifiedUser() &&
+        isValidEmailId(emailId) &&
+        isAdmin() &&
+        emailId != 'mishrabirupakhya71@gmail.com';
+    }
+
+    // -------------------------------------------------------------------------
+    // /classrooms/{roomId} — Shared Campus Room Directory (Admin Managed)
+    // -------------------------------------------------------------------------
+    match /classrooms/{roomId} {
+      allow get: if isSignedIn() && isValidId(roomId);
+      allow list: if isSignedIn() && (resource.data.active == true || isAdmin());
+
+      allow create: if isVerifiedUser() &&
+        isValidId(roomId) &&
+        isValidClassroom(incoming()) &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isAdmin();
+
+      allow update: if isVerifiedUser() &&
+        isValidId(roomId) &&
+        isValidClassroom(incoming()) &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'location', 'capacity', 'active', 'updatedAt']) &&
+        isAdmin();
+
+      allow delete: if isVerifiedUser() && isValidId(roomId) && isAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    // /batches/{batchId}/rooms/{roomId} — Multi-Room Proposals & Approved Live Rooms
+    // -------------------------------------------------------------------------
+    match /batches/{batchId}/rooms/{roomId} {
+      allow get: if isSignedIn() && isValidBatch(batchId) && isValidId(roomId) && (
+        resource.data.status == 'approved' ||
+        resource.data.proposedByUid == request.auth.uid ||
+        isAdmin()
+      );
+
+      allow list: if isSignedIn() && isValidBatch(batchId) && (
+        resource.data.status == 'approved' ||
+        resource.data.proposedByUid == request.auth.uid ||
+        (resource.data.batch == batchId && isAdmin())
+      );
+
+      allow create: if isVerifiedUser() &&
+        isValidBatch(batchId) &&
+        isValidId(roomId) &&
+        isValidBatchRoom(incoming(), batchId) &&
+        incoming().proposedByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time && (
+          (
+            isAdmin() &&
+            incoming().status in ['pending', 'approved']
+          ) || (
+            isBatchMember(batchId) &&
+            incoming().status == 'pending' &&
+            incoming().approvedByUid == '' &&
+            incoming().approvedByName == ''
+          )
+        );
+
+      allow update: if isVerifiedUser() &&
+        isValidBatch(batchId) &&
+        isValidId(roomId) &&
+        isValidBatchRoom(incoming(), batchId) &&
+        incoming().batch == existing().batch &&
+        incoming().proposedByUid == existing().proposedByUid &&
+        incoming().proposedByName == existing().proposedByName &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'subjectGroup', 'location', 'capacity',
+          'status', 'approvedByUid', 'approvedByName', 'updatedAt'
+        ]) &&
+        isAdmin();
+
+      allow delete: if isVerifiedUser() && isValidBatch(batchId) && isValidId(roomId) && (
+        isAdmin() || (
+          existing().proposedByUid == request.auth.uid &&
+          existing().status == 'pending'
+        )
+      );
+    }
+
+    // -------------------------------------------------------------------------
+    // /batches/{batchId}/subjects/{subjectId} — Batch Subjects (Admin Managed)
+    // -------------------------------------------------------------------------
+    match /batches/{batchId}/subjects/{subjectId} {
+      allow get: if isSignedIn() && isValidBatch(batchId) && isValidId(subjectId);
+      allow list: if isSignedIn() && isValidBatch(batchId) && resource.data.batch == batchId;
+
+      allow create: if isVerifiedUser() &&
+        isValidBatch(batchId) &&
+        isValidId(subjectId) &&
+        isValidSubject(incoming(), batchId) &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isAdmin();
+
+      allow update: if isVerifiedUser() &&
+        isValidBatch(batchId) &&
+        isValidId(subjectId) &&
+        isValidSubject(incoming(), batchId) &&
+        incoming().batch == existing().batch &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'code', 'defaultTeacher', 'updatedAt']) &&
+        isAdmin();
+
+      allow delete: if isVerifiedUser() && isValidBatch(batchId) && isValidId(subjectId) && isAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    // /batches/{batchId}/timetableSlots/{slotId} — Weekly Schedule (Admin Managed)
+    // -------------------------------------------------------------------------
+    match /batches/{batchId}/timetableSlots/{slotId} {
+      allow get: if isSignedIn() && isValidBatch(batchId) && isValidId(slotId);
+      allow list: if isSignedIn() && isValidBatch(batchId) && resource.data.batch == batchId;
+
+      allow create: if isVerifiedUser() &&
+        isValidBatch(batchId) &&
+        isValidId(slotId) &&
+        isValidTimetableSlot(incoming(), batchId) &&
+        incoming().updatedByUid == request.auth.uid &&
+        incoming().updatedAt == request.time &&
+        isAdmin();
+
+      allow update: if isVerifiedUser() &&
+        isValidBatch(batchId) &&
+        isValidId(slotId) &&
+        isValidTimetableSlot(incoming(), batchId) &&
+        incoming().batch == existing().batch &&
+        incoming().updatedByUid == request.auth.uid &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'dayOfWeek', 'startTime', 'endTime', 'subjectName',
+          'subjectCode', 'teacherName', 'roomLabel', 'updatedByUid', 'updatedAt'
+        ]) &&
+        isAdmin();
+
+      allow delete: if isVerifiedUser() && isValidBatch(batchId) && isValidId(slotId) && isAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    // /batches/{batchId}/sessions/{sessionId} — Live & Historical Classes
+    // Viewable by all students; Writable ONLY by registered batch members or admins
+    // -------------------------------------------------------------------------
+    match /batches/{batchId}/sessions/{sessionId} {
+      allow get: if isSignedIn() && isValidBatch(batchId) && isValidId(sessionId);
+      allow list: if isSignedIn() && isValidBatch(batchId) && resource.data.startedAt >= timestamp.value(0);
+
+      allow create: if isVerifiedUser() &&
+        isValidBatch(batchId) &&
+        isValidId(sessionId) &&
+        isValidClassSession(incoming(), batchId) &&
+        incoming().status == 'live' &&
+        incoming().reportedByUid == request.auth.uid &&
+        incoming().startedAt == request.time &&
+        incoming().updatedAt == request.time &&
+        incoming().confirmCount == 1 &&
+        incoming().falseAlarmCount == 0 &&
+        (!('endedAt' in incoming()) || incoming().endedAt == null) &&
+        canWriteBatch(batchId) &&
+        existsAfter(/databases/$(database)/documents/batches/$(batchId)/sessions/$(sessionId)/votes/$(request.auth.uid)) &&
+        getAfter(/databases/$(database)/documents/batches/$(batchId)/sessions/$(sessionId)/votes/$(request.auth.uid)).data.voteType == 'confirm';
+
+      allow update: if isVerifiedUser() &&
+        isValidBatch(batchId) &&
+        isValidId(sessionId) &&
+        isValidClassSession(incoming(), batchId) &&
+        incoming().batch == existing().batch &&
+        incoming().reportedByUid == existing().reportedByUid &&
+        incoming().reportedByName == existing().reportedByName &&
+        incoming().startedAt == existing().startedAt &&
+        incoming().updatedAt == request.time && (
+          // Tier 1: Verified Admin override (including correcting ended/false_alarm sessions)
+          isAdmin() || (
+            // Tier 2: Registered member of THIS batch only, strictly while session is live
+            isBatchMember(batchId) &&
+            existing().status == 'live' && (
+              // Action A: Volunteer to name class / update room, headcount, tags, or note
+              (
+                incoming().status == 'live' &&
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'subjectName', 'subjectCode', 'teacherName', 'roomLabel',
+                  'approxStudents', 'tags', 'note', 'namedByUid', 'namedByName', 'updatedAt'
+                ]) &&
+                (incoming().namedByUid == '' || incoming().namedByUid == request.auth.uid || incoming().namedByUid == existing().namedByUid)
+              ) ||
+              // Action B: Toggle Roll-Call / Attendance Started Alert
+              (
+                incoming().status == 'live' &&
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'attendanceStarted', 'attendanceStartedAt', 'attendanceStartedByName', 'updatedAt'
+                ])
+              ) ||
+              // Action C: Mark Class Ended / Teacher Left
+              (
+                incoming().status == 'ended' &&
+                incoming().endedAt == request.time &&
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'status', 'endedAt', 'endedByName', 'updatedAt'
+                ])
+              ) ||
+              // Action D: Peer Confirm Vote (strictly once per batch member, atomic with vote doc)
+              (
+                incoming().status == 'live' &&
+                incoming().confirmCount == existing().confirmCount + 1 &&
+                incoming().falseAlarmCount == existing().falseAlarmCount &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['confirmCount', 'updatedAt']) &&
+                !exists(/databases/$(database)/documents/batches/$(batchId)/sessions/$(sessionId)/votes/$(request.auth.uid)) &&
+                existsAfter(/databases/$(database)/documents/batches/$(batchId)/sessions/$(sessionId)/votes/$(request.auth.uid)) &&
+                getAfter(/databases/$(database)/documents/batches/$(batchId)/sessions/$(sessionId)/votes/$(request.auth.uid)).data.voteType == 'confirm'
+              ) ||
+              // Action E: Peer Flag False Alarm (strictly once per batch member, auto-closes at 3 flags)
+              (
+                incoming().falseAlarmCount == existing().falseAlarmCount + 1 &&
+                incoming().confirmCount == existing().confirmCount &&
+                !exists(/databases/$(database)/documents/batches/$(batchId)/sessions/$(sessionId)/votes/$(request.auth.uid)) &&
+                existsAfter(/databases/$(database)/documents/batches/$(batchId)/sessions/$(sessionId)/votes/$(request.auth.uid)) &&
+                getAfter(/databases/$(database)/documents/batches/$(batchId)/sessions/$(sessionId)/votes/$(request.auth.uid)).data.voteType == 'false_alarm' && (
+                  (
+                    incoming().falseAlarmCount < 3 &&
+                    incoming().status == 'live' &&
+                    incoming().diff(existing()).affectedKeys().hasOnly(['falseAlarmCount', 'updatedAt'])
+                  ) || (
+                    incoming().falseAlarmCount >= 3 &&
+                    incoming().status == 'false_alarm' &&
+                    incoming().endedAt == request.time &&
+                    incoming().diff(existing()).affectedKeys().hasOnly([
+                      'falseAlarmCount', 'status', 'endedAt', 'endedByName', 'updatedAt'
+                    ])
+                  )
+                )
+              )
+            )
+          )
+        );
+
+      allow delete: if isVerifiedUser() && isValidBatch(batchId) && isValidId(sessionId) && isAdmin();
+
+      // -----------------------------------------------------------------------
+      // /batches/{batchId}/sessions/{sessionId}/votes/{voterUid} — Anti-Prank Votes
+      // -----------------------------------------------------------------------
+      match /votes/{voterUid} {
+        allow get: if isSignedIn() && isValidBatch(batchId) && isValidId(sessionId) && isValidId(voterUid) && (isOwner(voterUid) || isAdmin());
+        allow list: if isAdmin();
+
+        allow create: if isVerifiedUser() &&
+          isValidBatch(batchId) &&
+          isValidId(sessionId) &&
+          isValidId(voterUid) &&
+          isOwner(voterUid) &&
+          isValidSessionVote(incoming(), voterUid) &&
+          incoming().createdAt == request.time &&
+          canWriteBatch(batchId) &&
+          existsAfter(/databases/$(database)/documents/batches/$(batchId)/sessions/$(sessionId)) &&
+          getAfter(/databases/$(database)/documents/batches/$(batchId)/sessions/$(sessionId)).data.updatedAt == request.time;
+
+        allow update: if false;
+        allow delete: if isVerifiedUser() && isValidBatch(batchId) && isValidId(sessionId) && isValidId(voterUid) && isAdmin();
+      }
+    }
+  }
+}

@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>ClassBell — Live Classroom Arrival & Timetable Tracker</title>
+    <meta
+      name="description"
+      content="Real-time classroom teacher-arrival alerts, attendance notifications, and printed timetable tracker for B.Sc. B.Ed., B.Com. B.Ed., and B.A. B.Ed. students."
+    />
+    <meta property="og:title" content="ClassBell — Live Classroom Arrival & Timetable Tracker" />
+    <meta
+      property="og:description"
+      content="Real-time classroom teacher-arrival alerts, attendance notifications, and printed timetable tracker for B.Sc. B.Ed., B.Com. B.Ed., and B.A. B.Ed. students."
+    />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+
+    <meta name="theme-color" content="#070B14" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="ClassBell" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/pwa-192x192.png" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+
+    <script>
+      window.__classbellDeferredPrompt = null;
+      window.__classbellAppInstalled = false;
+      window.addEventListener('beforeinstallprompt', function (e) {
+        e.preventDefault();
+        window.__classbellDeferredPrompt = e;
+        window.dispatchEvent(new Event('classbell:install-ready'));
+      });
+      window.addEventListener('appinstalled', function () {
+        window.__classbellAppInstalled = true;
+        window.__classbellDeferredPrompt = null;
+        window.dispatchEvent(new Event('classbell:app-installed'));
+      });
+    </script>
+
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700&family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body class="bg-[#070B14] text-slate-100 antialiased selection:bg-emerald-500/30 selection:text-emerald-100">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
