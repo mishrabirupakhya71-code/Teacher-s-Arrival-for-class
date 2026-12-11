@@ -1,15 +1,17 @@
 {
-  "name": "react-example",
+  "name": "classbell",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.0.0",
+  "description": "Real-time classroom teacher-arrival alerts, attendance notifications, and timetable tracker PWA.",
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
     "start": "node server.ts",
     "build": "vite build",
     "preview": "vite preview",
-    "clean": "rm -rf dist server.js",
-    "lint": "tsc --noEmit"
+    "clean": "rm -rf dist dev-dist server.js",
+    "lint": "tsc --noEmit",
+    "verify": "npm run lint && npm run build"
   },
   "dependencies": {
     "@firebase/eslint-plugin-security-rules": "^0.0.2",

@@ -1,8 +1,31 @@
+# Dependencies
 node_modules/
+
+# Build & PWA dev outputs
 build/
 dist/
+dev-dist/
 coverage/
-.DS_Store
-*.log
-.env*
+*.tsbuildinfo
+
+# Environment & secrets
+.env
+.env.*
 !.env.example
+
+# Platform & IDE metadata
+.aistudio/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.log
+
+# Android / Capacitor build artifacts & signing keys (if wrapped later)
+android/.gradle/
+android/build/
+android/app/build/
+*.apk
+*.aab
+*.keystore
+*.jks
