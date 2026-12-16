@@ -1,7 +1,16 @@
 import React, {useState} from 'react';
 import {motion} from 'motion/react';
-import {BellRing, Check, GraduationCap, Lock, LogIn, ShieldCheck} from 'lucide-react';
-import {BATCH_LABEL_MAP, BATCH_LIST, type BatchId} from '../types';
+import {BellRing, BookOpen, Building2, Check, GraduationCap, Lock, LogIn, ShieldCheck} from 'lucide-react';
+import {
+  BATCH_LABEL_MAP,
+  BATCH_LIST,
+  buildBatchInviteUrl,
+  copyTextToClipboard,
+  INSTITUTION_LABEL,
+  type BatchId,
+  type UniversitySetup,
+  type UserPrivateDoc,
+} from '../types';
 import {PWAInstallButton} from './PWAInstallButton';
 
 interface SignInScreenProps {
@@ -35,9 +44,9 @@ export const SignInScreen: React.FC<SignInScreenProps> = ({
         <h1 className="mt-6 text-3xl font-bold tracking-tight text-white">ClassBell</h1>
         <p className="mt-2 text-sm leading-relaxed text-white/65">
           Real-time teacher arrival alerts, roll-call warnings, and live timetable tracking for{' '}
-          <span className="text-white/90 font-medium">B.Sc. B.Ed.</span>,{' '}
-          <span className="text-white/90 font-medium">B.Com. B.Ed.</span>, and{' '}
-          <span className="text-white/90 font-medium">B.A. B.Ed.</span>
+          {import.meta.env.VITE_INSTITUTION_NAME?.trim() || import.meta.env.VITE_DEPARTMENT_NAME?.trim()
+            ? INSTITUTION_LABEL
+            : 'your university'}.
         </p>
 
         {invitedBatch && (
@@ -56,7 +65,7 @@ export const SignInScreen: React.FC<SignInScreenProps> = ({
         )}
 
         <div className="mt-6 space-y-3 border-y border-white/10 py-5 text-sm text-white/75">
-          <p>Only registered members of a batch can press Teacher Arrived for that class.</p>
+          <p>Students join their class using a registration link from their university admin.</p>
           <p>Peer confirmation and false-alarm flags keep alerts accurate and prank-free.</p>
         </div>
 
@@ -91,6 +100,161 @@ export const SignInScreen: React.FC<SignInScreenProps> = ({
   );
 };
 
+interface UniversitySetupProps {
+  userName: string;
+  saving: boolean;
+  error?: string | null;
+  onCreate: (setup: UniversitySetup) => Promise<UserPrivateDoc>;
+  onComplete: (profile: UserPrivateDoc) => void;
+  onChooseBuiltIn: () => void;
+}
+
+export const UniversitySetupScreen: React.FC<UniversitySetupProps> = ({
+  userName,
+  saving,
+  error,
+  onCreate,
+  onComplete,
+  onChooseBuiltIn,
+}) => {
+  const [universityName, setUniversityName] = useState('');
+  const [departmentName, setDepartmentName] = useState('');
+  const [branchName, setBranchName] = useState('');
+  const [cohortName, setCohortName] = useState('');
+  const [createdProfile, setCreatedProfile] = useState<UserPrivateDoc | null>(null);
+  const [inviteUrl, setInviteUrl] = useState('');
+  const [copied, setCopied] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+  const fields: Array<{
+    label: string;
+    value: string;
+    maxLength: number;
+    setValue: (value: string) => void;
+  }> = [
+    {label: 'University', value: universityName, maxLength: 120, setValue: setUniversityName},
+    {label: 'Department', value: departmentName, maxLength: 100, setValue: setDepartmentName},
+    {label: 'Branch / Program', value: branchName, maxLength: 100, setValue: setBranchName},
+    {label: 'Student cohort / class', value: cohortName, maxLength: 80, setValue: setCohortName},
+  ];
+
+  const handleCreate = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setFormError(null);
+    try {
+      const profile = await onCreate({universityName, departmentName, branchName, cohortName});
+      setCreatedProfile(profile);
+      setInviteUrl(buildBatchInviteUrl(profile.batch));
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Could not create your university setup.');
+    }
+  };
+
+  return (
+    <div className="min-h-dvh flex items-center justify-center px-4 py-10">
+      <div className="glass-card-elevated w-full max-w-xl rounded-3xl p-7 sm:p-8">
+        <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-400">
+          {createdProfile ? <Check className="h-6 w-6" /> : <Building2 className="h-6 w-6" />}
+        </div>
+        <h1 className="mt-5 text-2xl sm:text-3xl font-bold text-white">
+          {createdProfile ? 'Your ClassBell space is ready' : `Welcome, ${userName.split(' ')[0]}`}
+        </h1>
+
+        {createdProfile ? (
+          <>
+            <p className="mt-2 text-sm leading-relaxed text-white/65">
+              {createdProfile.universityName} · {createdProfile.departmentName} ·{' '}
+              {createdProfile.branchName} · {createdProfile.cohortName}
+            </p>
+            <p className="mt-5 text-sm font-semibold text-white">Share this student registration link</p>
+            <div className="mt-2 flex gap-2">
+              <input
+                readOnly
+                value={inviteUrl}
+                aria-label="Student registration link"
+                className="min-w-0 flex-1 rounded-xl border border-white/12 bg-white/[0.04] px-3 text-xs text-white/80"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  void copyTextToClipboard(inviteUrl).then(setCopied);
+                }}
+                className="min-h-[44px] rounded-xl bg-emerald-400 px-4 text-xs font-bold text-slate-950"
+              >
+                {copied ? 'Copied' : 'Copy'}
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={() => onComplete(createdProfile)}
+              className="mt-6 w-full min-h-[48px] rounded-xl bg-gradient-to-r from-emerald-500 to-teal-400 px-5 py-3 text-sm font-bold text-slate-950"
+            >
+              Open Admin Dashboard
+            </button>
+          </>
+        ) : (
+          <>
+            <p className="mt-2 text-sm leading-relaxed text-white/65">
+              Set up your campus once. You will be the admin for this first cohort and can share its
+              private registration link with students.
+            </p>
+            <ol className="mt-5 grid gap-2 text-xs text-white/65 sm:grid-cols-3">
+              <li className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
+                <Building2 className="mb-2 h-4 w-4 text-emerald-300" />
+                1. Add university and department
+              </li>
+              <li className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
+                <GraduationCap className="mb-2 h-4 w-4 text-emerald-300" />
+                2. Name a branch and cohort
+              </li>
+              <li className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
+                <BookOpen className="mb-2 h-4 w-4 text-emerald-300" />
+                3. Share the link and add a timetable
+              </li>
+            </ol>
+            <form onSubmit={(event) => void handleCreate(event)} className="mt-5 space-y-3">
+              {fields.map(({label, value, maxLength, setValue}) => (
+                <label key={label} className="block text-xs font-medium text-white/75">
+                  {label}
+                  <input
+                    required
+                    minLength={2}
+                    maxLength={maxLength}
+                    value={value}
+                    onChange={(event) => setValue(event.target.value)}
+                    className="mt-1 w-full min-h-[44px] rounded-xl border border-white/12 bg-white/[0.04] px-3.5 text-sm text-white placeholder:text-white/35 focus:border-emerald-400 focus:outline-none"
+                  />
+                </label>
+              ))}
+              {(error || formError) && (
+                <p role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-xs text-rose-200">
+                  {error || formError}
+                </p>
+              )}
+              <button
+                type="submit"
+                disabled={saving}
+                className="w-full min-h-[48px] rounded-xl bg-gradient-to-r from-emerald-500 to-teal-400 px-5 py-3 text-sm font-bold text-slate-950 disabled:opacity-60"
+              >
+                {saving ? 'Creating your ClassBell space...' : 'Create University Setup'}
+              </button>
+            </form>
+            <p className="mt-4 text-center text-xs text-white/45">
+              Already a student? Ask your class admin for a registration link.
+            </p>
+            <button
+              type="button"
+              onClick={onChooseBuiltIn}
+              className="mt-3 w-full text-center text-xs text-emerald-300 hover:text-emerald-200"
+            >
+              Use one of the existing ClassBell batches instead
+            </button>
+          </>
+        )}
+      </div>
+    </div>
+  );
+};
+
 interface BatchOnboardingProps {
   userName: string;
   lockedBatch: BatchId | null;
@@ -106,7 +270,7 @@ export const BatchOnboarding: React.FC<BatchOnboardingProps> = ({
   saving,
   error,
 }) => {
-  const [selected, setSelected] = useState<BatchId>(lockedBatch || 'BSC_BED');
+  const [selected, setSelected] = useState<BatchId>(lockedBatch || BATCH_LIST[0].id);
   const activeSelection = lockedBatch || selected;
 
   return (

@@ -15,9 +15,9 @@ import {
 } from 'lucide-react';
 import {
   BATCH_LABEL_MAP,
-  BATCH_LIST,
   getShareableAppOrigin,
   type BatchId,
+  type BatchMeta,
   type NotificationPrefs,
 } from '../types';
 import {
@@ -33,6 +33,7 @@ import {PWAInstallButton} from './PWAInstallButton';
 
 interface NotificationSettingsViewProps {
   homeBatch: BatchId;
+  batchOptions: BatchMeta[];
   isAdmin: boolean;
   prefs: NotificationPrefs;
   permission?: BrowserNotificationPermissionState;
@@ -60,6 +61,7 @@ function formatPermissionLabel(perm: BrowserNotificationPermissionState): string
 
 export const NotificationSettingsView: React.FC<NotificationSettingsViewProps> = ({
   homeBatch,
+  batchOptions,
   isAdmin,
   prefs,
   permission: controlledPermission,
@@ -438,7 +440,7 @@ export const NotificationSettingsView: React.FC<NotificationSettingsViewProps> =
             </p>
             {isAdmin ? (
               <div className="mt-4 space-y-2.5">
-                {BATCH_LIST.map((b) => {
+                {batchOptions.map((b) => {
                   const selected = homeBatch === b.id;
                   return (
                     <button

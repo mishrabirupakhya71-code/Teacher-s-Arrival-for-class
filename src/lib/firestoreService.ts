@@ -16,6 +16,9 @@ import {
 import {db, handleFirestoreError, OperationType} from './firebase';
 import {
   OWNER_ADMIN_EMAIL,
+  isConfiguredBatch,
+  type BatchInstitutionDoc,
+  type UniversitySetup,
   type AdminDoc,
   type AdminEmailGrantDoc,
   type BatchId,
@@ -89,6 +92,17 @@ export async function fetchUserPrivate(uid: string): Promise<UserPrivateDoc | nu
   }
 }
 
+export async function fetchBatchInstitution(batchId: BatchId): Promise<BatchInstitutionDoc | null> {
+  const path = `batches/${batchId}`;
+  try {
+    const snap = await getDoc(doc(db, 'batches', batchId));
+    if (!snap.exists() || snap.data().active !== true) return null;
+    return {id: snap.id, ...(snap.data() as Omit<BatchInstitutionDoc, 'id'>)};
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+}
+
 export async function upsertUserRecords(user: User, batch: BatchId): Promise<UserPrivateDoc> {
   const uid = user.uid;
   const displayName = clampString(user.displayName || user.email?.split('@')[0] || 'Student', 80);
@@ -96,8 +110,26 @@ export async function upsertUserRecords(user: User, batch: BatchId): Promise<Use
   const userPath = `users/${uid}`;
 
   try {
+    const batchSnap = isConfiguredBatch(batch) ? null : await getDoc(doc(db, 'batches', batch));
+    if (batchSnap && (!batchSnap.exists() || batchSnap.data().active !== true)) {
+      throw new Error('This registration link is invalid or no longer active. Ask your university admin for a new link.');
+    }
+    const institution = batchSnap?.exists()
+      ? (batchSnap.data() as Omit<BatchInstitutionDoc, 'id'>)
+      : null;
     const existingSnap = await getDoc(doc(db, 'users', uid));
     const batchWrite = writeBatch(db);
+    const affiliation = institution
+      ? {
+          universityId: institution.universityId,
+          universityName: institution.universityName,
+          departmentId: institution.departmentId,
+          departmentName: institution.departmentName,
+          branchId: institution.branchId,
+          branchName: institution.branchName,
+          cohortName: institution.cohortName,
+        }
+      : {};
 
     if (existingSnap.exists()) {
       const existingData = existingSnap.data() as UserPrivateDoc;
@@ -114,11 +146,13 @@ export async function upsertUserRecords(user: User, batch: BatchId): Promise<Use
         batchWrite.update(doc(db, 'users', uid), {
           displayName,
           batch,
+          ...affiliation,
           updatedAt: serverTimestamp(),
         });
         batchWrite.update(doc(db, 'userProfiles', uid), {
           displayName,
           batch,
+          ...(institution ? {universityId: institution.universityId} : {}),
           updatedAt: serverTimestamp(),
         });
       }
@@ -128,6 +162,7 @@ export async function upsertUserRecords(user: User, batch: BatchId): Promise<Use
         displayName,
         email,
         batch,
+        ...affiliation,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
@@ -137,6 +172,7 @@ export async function upsertUserRecords(user: User, batch: BatchId): Promise<Use
           uid,
           displayName,
           batch,
+          ...(institution ? {universityId: institution.universityId} : {}),
           updatedAt: serverTimestamp(),
         },
         {merge: false}
@@ -144,7 +180,7 @@ export async function upsertUserRecords(user: User, batch: BatchId): Promise<Use
     }
 
     await batchWrite.commit();
-    return {uid, displayName, email, batch};
+    return {uid, displayName, email, batch, ...affiliation};
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, userPath);
   }
@@ -171,7 +207,7 @@ export async function adminReassignUserBatch(
   }
 }
 
-export async function checkIsUserAdmin(user: User): Promise<boolean> {
+export async function checkIsUserAdmin(user: User, batchId?: BatchId | null): Promise<boolean> {
   const emailLower = (user.email || '').trim().toLowerCase();
   if (user.emailVerified && emailLower === OWNER_ADMIN_EMAIL) {
     return true;
@@ -181,6 +217,13 @@ export async function checkIsUserAdmin(user: User): Promise<boolean> {
     const checks: Array<Promise<boolean>> = [
       getDoc(doc(db, 'admins', user.uid)).then((s) => s.exists()),
     ];
+    if (batchId && !isConfiguredBatch(batchId)) {
+      checks.push(
+        getDoc(doc(db, 'batches', batchId))
+          .then((s) => s.exists() && s.data().ownerUid === user.uid)
+          .catch(() => false)
+      );
+    }
     if (user.emailVerified && emailLower && /^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/.test(emailLower)) {
       checks.push(
         getDoc(doc(db, 'adminEmails', emailLower))
@@ -193,6 +236,106 @@ export async function checkIsUserAdmin(user: User): Promise<boolean> {
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, uidPath);
   }
+}
+
+export async function createUniversitySetup(
+  user: User,
+  setup: UniversitySetup
+): Promise<UserPrivateDoc> {
+      const names = {
+        universityName: clampString(setup.universityName, 120),
+        departmentName: clampString(setup.departmentName, 100),
+        branchName: clampString(setup.branchName, 100),
+        cohortName: clampString(setup.cohortName, 80),
+      };
+      if (Object.values(names).some((name) => name.length < 2)) {
+        throw new Error('Enter at least two characters for each setup field.');
+      }
+
+      const universityRef = doc(collection(db, 'universities'));
+      const departmentRef = doc(collection(db, 'universities', universityRef.id, 'departments'));
+      const branchRef = doc(collection(db, 'universities', universityRef.id, 'branches'));
+      const batchRef = doc(collection(db, 'batches'));
+      const uid = user.uid;
+      const displayName = clampString(user.displayName || user.email?.split('@')[0] || 'Admin', 80);
+      const email = clampString(user.email || '', 160);
+      const wb = writeBatch(db);
+
+      wb.set(universityRef, {
+        id: universityRef.id,
+        name: names.universityName,
+        ownerUid: uid,
+        createdAt: serverTimestamp(),
+      });
+      wb.set(departmentRef, {
+        id: departmentRef.id,
+        universityId: universityRef.id,
+        name: names.departmentName,
+        createdByUid: uid,
+        createdAt: serverTimestamp(),
+      });
+      wb.set(branchRef, {
+        id: branchRef.id,
+        universityId: universityRef.id,
+        departmentId: departmentRef.id,
+        name: names.branchName,
+        createdByUid: uid,
+        createdAt: serverTimestamp(),
+      });
+      wb.set(batchRef, {
+        id: batchRef.id,
+        universityId: universityRef.id,
+        universityName: names.universityName,
+        departmentId: departmentRef.id,
+        departmentName: names.departmentName,
+        branchId: branchRef.id,
+        branchName: names.branchName,
+        cohortName: names.cohortName,
+        ownerUid: uid,
+        active: true,
+        createdAt: serverTimestamp(),
+      });
+      wb.set(doc(db, 'users', uid), {
+        uid,
+        displayName,
+        email,
+        batch: batchRef.id,
+        universityId: universityRef.id,
+        universityName: names.universityName,
+        departmentId: departmentRef.id,
+        departmentName: names.departmentName,
+        branchId: branchRef.id,
+        branchName: names.branchName,
+        cohortName: names.cohortName,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      wb.set(doc(db, 'userProfiles', uid), {
+        uid,
+        displayName,
+        batch: batchRef.id,
+        universityId: universityRef.id,
+        updatedAt: serverTimestamp(),
+      });
+
+      try {
+        await wb.commit();
+        return {
+          uid,
+          displayName,
+          email,
+          batch: batchRef.id,
+          universityId: universityRef.id,
+          universityName: names.universityName,
+          departmentId: departmentRef.id,
+          departmentName: names.departmentName,
+          branchId: branchRef.id,
+          branchName: names.branchName,
+          cohortName: names.cohortName,
+        };
+      } catch (error) {
+        handleFirestoreError(error, OperationType.WRITE, `universities/${universityRef.id}`);
+      }
 }
 
 // ---------------------------------------------------------------------------
@@ -782,8 +925,8 @@ export async function applyScannedTimetable(params: {
   draftSlots: ParsedTimetableDraftSlot[];
   mode: 'replace' | 'merge';
   syncCatalogs: boolean;
-  existingSlotsByBatch: Record<BatchId, TimetableSlotDoc[]>;
-  existingSubjectsByBatch: Record<BatchId, SubjectDoc[]>;
+  existingSlotsByBatch: Partial<Record<BatchId, TimetableSlotDoc[]>>;
+  existingSubjectsByBatch: Partial<Record<BatchId, SubjectDoc[]>>;
   existingClassrooms: ClassroomDoc[];
   adminUid: string;
 }): Promise<{addedSlots: number; addedSubjects: number; addedRooms: number}> {
@@ -903,10 +1046,13 @@ export async function applyScannedTimetable(params: {
 // ---------------------------------------------------------------------------
 // Admin: Member & Admin Role Management
 // ---------------------------------------------------------------------------
-export async function listAllUsersForAdmin(): Promise<UserPrivateDoc[]> {
+export async function listAllUsersForAdmin(batchId?: BatchId): Promise<UserPrivateDoc[]> {
   const path = 'users';
   try {
-    const snap = await getDocs(query(collection(db, 'users'), limit(150)));
+    const usersQuery = batchId
+      ? query(collection(db, 'users'), where('batch', '==', batchId), limit(150))
+      : query(collection(db, 'users'), limit(150));
+    const snap = await getDocs(usersQuery);
     return snap.docs.map((d) => d.data() as UserPrivateDoc);
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, path);
