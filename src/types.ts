@@ -116,7 +116,6 @@ export const INSTITUTION_NAME =
 export const DEPARTMENT_NAME =
   import.meta.env.VITE_DEPARTMENT_NAME?.trim() || 'School of Education';
 export const INSTITUTION_LABEL = `${DEPARTMENT_NAME}, ${INSTITUTION_NAME}`;
-
 export interface UniversitySetup {
   universityName: string;
   departmentName: string;
@@ -502,6 +501,8 @@ function normalizeBatchToken(raw: string | null | undefined): BatchId | null {
   if (canonical === 'BSC_BED' || canonical === 'BSCBED' || canonical === 'BSC') return 'BSC_BED';
   if (canonical === 'BCOM_BED' || canonical === 'BCOMBED' || canonical === 'BCOM') return 'BCOM_BED';
   if (canonical === 'BA_BED' || canonical === 'BABED' || canonical === 'BA') return 'BA_BED';
+  const configuredGroup = BATCH_LIST.find((batch) => batch.id.toUpperCase() === token.toUpperCase());
+  if (configuredGroup) return configuredGroup.id;
   return /^[a-zA-Z0-9_-]{1,128}$/.test(token) ? token : null;
 }
 

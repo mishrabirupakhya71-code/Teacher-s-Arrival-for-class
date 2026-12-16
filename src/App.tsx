@@ -129,7 +129,10 @@ function readStoredInvitedBatch(): BatchId | null {
       typeof parsed.ts === 'number' &&
       Date.now() - parsed.ts < JOIN_BATCH_EXPIRY_MS
     ) {
-      return parsed.batch;
+      return (
+        BATCH_LIST.find((batch) => batch.id.toUpperCase() === parsed.batch?.toUpperCase())?.id ||
+        parsed.batch
+      );
     }
   } catch {
     // ignore storage errors
@@ -189,7 +192,7 @@ export default function App() {
   const [chooseBuiltInBatch, setChooseBuiltInBatch] = useState(false);
 
   const [activeView, setActiveView] = useState<AppView>('dashboard');
-  const [activeBatch, setActiveBatch] = useState<BatchId>('BSC_BED');
+  const [activeBatch, setActiveBatch] = useState<BatchId>(BATCH_LIST[0].id);
 
   // Batch invite link captured from URL (?join=..., #join=..., or /join/...)
   const [invitedBatch, setInvitedBatch] = useState<BatchId | null>(() => {

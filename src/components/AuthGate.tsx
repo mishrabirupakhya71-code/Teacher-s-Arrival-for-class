@@ -6,6 +6,7 @@ import {
   BATCH_LIST,
   buildBatchInviteUrl,
   copyTextToClipboard,
+  INSTITUTION_LABEL,
   type BatchId,
   type UniversitySetup,
   type UserPrivateDoc,
@@ -42,8 +43,10 @@ export const SignInScreen: React.FC<SignInScreenProps> = ({
 
         <h1 className="mt-6 text-3xl font-bold tracking-tight text-white">ClassBell</h1>
         <p className="mt-2 text-sm leading-relaxed text-white/65">
-          Real-time teacher-arrival alerts, roll-call warnings, and timetable tracking for your
-          university.
+          Real-time teacher arrival alerts, roll-call warnings, and live timetable tracking for{' '}
+          {import.meta.env.VITE_INSTITUTION_NAME?.trim() || import.meta.env.VITE_DEPARTMENT_NAME?.trim()
+            ? INSTITUTION_LABEL
+            : 'your university'}.
         </p>
 
         {invitedBatch && (
@@ -267,7 +270,7 @@ export const BatchOnboarding: React.FC<BatchOnboardingProps> = ({
   saving,
   error,
 }) => {
-  const [selected, setSelected] = useState<BatchId>(lockedBatch || 'BSC_BED');
+  const [selected, setSelected] = useState<BatchId>(lockedBatch || BATCH_LIST[0].id);
   const activeSelection = lockedBatch || selected;
 
   return (

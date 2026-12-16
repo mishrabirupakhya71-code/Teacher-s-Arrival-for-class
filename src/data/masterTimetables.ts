@@ -1,11 +1,24 @@
 import type {BatchId, SubjectDoc, TimetableSlotDoc} from '../types';
+import {
+  DEPARTMENT_NAME,
+  INSTITUTION_LABEL,
+  INSTITUTION_NAME,
+} from '../types';
 
 export type CourseCategory = 'MAJ' | 'MNR' | 'EIE' | 'UI' | 'L1' | 'COCURRICULAR';
 
 export const MASTER_TIMETABLE_META = {
-  institution: 'School of Education, Berhampur University',
-  title: 'Revised Master Time Table 2026–2027 (w.e.f. 30/11/26)',
-  reference: 'Letter No. 4961/SOE/BU/2026 · Date: 28/11/26 · Mon – Sat (10:15 AM – 5:00 PM)',
+  institution: INSTITUTION_LABEL,
+  title:
+    import.meta.env.VITE_TIMETABLE_TITLE?.trim() ||
+    (INSTITUTION_NAME === 'Berhampur University' && DEPARTMENT_NAME === 'School of Education'
+      ? 'Revised Master Time Table 2026–2027 (w.e.f. 30/11/26)'
+      : 'Weekly Class Timetable'),
+  reference:
+    import.meta.env.VITE_TIMETABLE_REFERENCE?.trim() ||
+    (INSTITUTION_NAME === 'Berhampur University' && DEPARTMENT_NAME === 'School of Education'
+      ? 'Letter No. 4961/SOE/BU/2026 · Date: 28/11/26 · Mon – Sat (10:15 AM – 5:00 PM)'
+      : 'Published by your department administrator'),
   prayerSlot: {startTime: '10:15', endTime: '10:30', label: 'Prayer'},
   lunchSlot: {startTime: '13:30', endTime: '14:30', label: 'Lunch Break'},
   periods: [
@@ -26,7 +39,9 @@ export const MASTER_TIMETABLE_META = {
   ],
 };
 
-export const OFFICIAL_TIMETABLE_PDFS: Partial<Record<BatchId, {url: string; streamSubtitle: string}>> = {
+export const OFFICIAL_TIMETABLE_PDFS: Partial<
+  Record<BatchId, {url: string; streamSubtitle: string}>
+> = {
   BSC_BED: {
     url: '/assets/aistudio/BSc_BEd_Timetable_2026_eac88d07.pdf',
     streamSubtitle: 'Integrated Science & Education Stream',

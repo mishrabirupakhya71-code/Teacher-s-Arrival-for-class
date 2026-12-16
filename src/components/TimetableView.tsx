@@ -170,9 +170,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
               {officialPdf ? MASTER_TIMETABLE_META.title : 'Weekly Timetable'}
             </h2>
             <p className="mt-1.5 text-xs sm:text-sm text-white/60">
-              {officialPdf
-                ? `${officialPdf.streamSubtitle} · ${MASTER_TIMETABLE_META.reference}`
-                : 'Your university schedule'}
+              {officialPdf?.streamSubtitle || BATCH_LABEL_MAP[batch]} · {MASTER_TIMETABLE_META.reference}
             </p>
             {usingCloudOverride && (
               <p className="mt-1 text-xs text-sky-400">
@@ -182,23 +180,27 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-            {officialPdf && <button
-              type="button"
-              onClick={() => setShowPdfModal(true)}
-              className="inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-white/15 bg-white/[0.05] px-3.5 text-xs font-semibold text-white/85 transition hover:bg-white/10 whitespace-nowrap"
-            >
-              <FileText className="h-4 w-4 text-sky-400" />
-              <span>Original PDF</span>
-            </button>}
+            {officialPdf && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setShowPdfModal(true)}
+                  className="inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-white/15 bg-white/[0.05] px-3.5 text-xs font-semibold text-white/85 transition hover:bg-white/10 whitespace-nowrap"
+                >
+                  <FileText className="h-4 w-4 text-sky-400" />
+                  <span>Original PDF</span>
+                </button>
 
-            {officialPdf && <a
-              href={officialPdf.url}
-              download
-              className="inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-white/15 bg-white/[0.05] px-3.5 text-xs font-semibold text-white/85 transition hover:bg-white/10 whitespace-nowrap"
-            >
-              <Download className="h-4 w-4 text-emerald-400" />
-              <span>Download</span>
-            </a>}
+                <a
+                  href={officialPdf.url}
+                  download
+                  className="inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-white/15 bg-white/[0.05] px-3.5 text-xs font-semibold text-white/85 transition hover:bg-white/10 whitespace-nowrap"
+                >
+                  <Download className="h-4 w-4 text-emerald-400" />
+                  <span>Download</span>
+                </a>
+              </>
+            )}
 
             {isAdmin && (
               <button
