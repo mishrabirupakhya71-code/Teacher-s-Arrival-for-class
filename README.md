@@ -1,12 +1,12 @@
 # ClassBell
 
-Real-time classroom teacher-arrival alerts, attendance roll-call notifications, and printed timetable tracker built as a mobile-first Progressive Web App (PWA) for **B.Sc. B.Ed.**, **B.Com. B.Ed.**, and **B.A. B.Ed.** batches.
+Real-time classroom teacher-arrival alerts, attendance roll-call notifications, and printed timetable tracker built as a mobile-first Progressive Web App (PWA). Each department can host its own deployment and configure its university, department, and any set of batches, sections, or student groups.
 
 ## Key Features
 
 - **1-Tap Teacher Arrived Alerts**: Students in the classroom can trigger an instant arrival alert starting **15 minutes before** a scheduled period through the period's end time.
 - **Automatic Period End**: Live sessions end automatically once the scheduled timetable period finishes.
-- **Batch-Locked Registration Links**: Each stream (`BSC_BED`, `BCOM_BED`, `BA_BED`) has its own invite link (`?join=BSC_BED`, etc.) locking student write permissions to their enrolled batch while keeping other streams read-only.
+- **Group-Locked Registration Links**: Each configured batch or group has its own invite link, locking student write permissions to their enrolled group while keeping other groups read-only.
 - **Multi-Room & Major Class Support**: Students can propose split/major classrooms for their batch; admins approve or remove rooms before they go live.
 - **Urgent Attendance Alerts & Verification**: Classmates can flag **Attendance Started**, confirm arrivals, or mark false alarms.
 - **Printed Timetable Scanner**: Admins can upload a photo or PDF of a printed timetable (`/api/timetable/parse`) to extract weekly periods directly into Firestore.
@@ -40,6 +40,21 @@ cp .env.example .env
 | `PORT` | No | Server port (defaults to `3000`) |
 | `GEMINI_API_KEY` | For timetable scanning | Google Gemini API key used by `POST /api/timetable/parse` |
 | `APP_URL` | Optional | Public origin URL of the deployed app |
+| `VITE_INSTITUTION_NAME` | Optional | University / institution name shown in the timetable and invite copy |
+| `VITE_DEPARTMENT_NAME` | Optional | Department or school shown in the timetable and invite copy |
+| `VITE_GROUPS` | Optional | JSON array of group objects: `id`, `label`, `tagline`, and optional Tailwind `gradient`; omitted to use the built-in B.Ed. groups |
+| `VITE_TIMETABLE_TITLE` | Optional | Custom timetable heading |
+| `VITE_TIMETABLE_REFERENCE` | Optional | Custom timetable subtitle / schedule reference |
+
+Example group configuration:
+
+```dotenv
+VITE_INSTITUTION_NAME="Example University"
+VITE_DEPARTMENT_NAME="Department of Computer Science"
+VITE_GROUPS='[{"id":"CSE_2026_A","label":"B.Tech. CSE · 2026 · Group A","tagline":"First year · Section A"},{"id":"CSE_2026_B","label":"B.Tech. CSE · 2026 · Group B","tagline":"First year · Section B"}]'
+```
+
+Group IDs must be unique (case-insensitively) and contain only letters, numbers, underscores, or hyphens. Keep a group's ID stable once it is in use, since its ID is also the key for its Firestore data and invite links. Configure the groups before building/deploying; custom groups start without a built-in timetable or subject catalog, which admins can add in the app. Each department should use its own Firebase project and deploy the included Firestore rules there.
 
 ### 3. Configure Firebase
 

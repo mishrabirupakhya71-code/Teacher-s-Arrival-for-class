@@ -1,7 +1,7 @@
 import React, {useState} from 'react';
 import {motion} from 'motion/react';
 import {BellRing, Check, GraduationCap, Lock, LogIn, ShieldCheck} from 'lucide-react';
-import {BATCH_LABEL_MAP, BATCH_LIST, type BatchId} from '../types';
+import {BATCH_LABEL_MAP, BATCH_LIST, INSTITUTION_LABEL, type BatchId} from '../types';
 import {PWAInstallButton} from './PWAInstallButton';
 
 interface SignInScreenProps {
@@ -35,9 +35,7 @@ export const SignInScreen: React.FC<SignInScreenProps> = ({
         <h1 className="mt-6 text-3xl font-bold tracking-tight text-white">ClassBell</h1>
         <p className="mt-2 text-sm leading-relaxed text-white/65">
           Real-time teacher arrival alerts, roll-call warnings, and live timetable tracking for{' '}
-          <span className="text-white/90 font-medium">B.Sc. B.Ed.</span>,{' '}
-          <span className="text-white/90 font-medium">B.Com. B.Ed.</span>, and{' '}
-          <span className="text-white/90 font-medium">B.A. B.Ed.</span>
+          {INSTITUTION_LABEL}.
         </p>
 
         {invitedBatch && (
@@ -106,7 +104,7 @@ export const BatchOnboarding: React.FC<BatchOnboardingProps> = ({
   saving,
   error,
 }) => {
-  const [selected, setSelected] = useState<BatchId>(lockedBatch || 'BSC_BED');
+  const [selected, setSelected] = useState<BatchId>(lockedBatch || BATCH_LIST[0].id);
   const activeSelection = lockedBatch || selected;
 
   return (

@@ -782,8 +782,8 @@ export async function applyScannedTimetable(params: {
   draftSlots: ParsedTimetableDraftSlot[];
   mode: 'replace' | 'merge';
   syncCatalogs: boolean;
-  existingSlotsByBatch: Record<BatchId, TimetableSlotDoc[]>;
-  existingSubjectsByBatch: Record<BatchId, SubjectDoc[]>;
+  existingSlotsByBatch: Partial<Record<BatchId, TimetableSlotDoc[]>>;
+  existingSubjectsByBatch: Partial<Record<BatchId, SubjectDoc[]>>;
   existingClassrooms: ClassroomDoc[];
   adminUid: string;
 }): Promise<{addedSlots: number; addedSubjects: number; addedRooms: number}> {

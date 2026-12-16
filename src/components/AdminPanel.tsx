@@ -35,6 +35,7 @@ import {
   DAY_LABELS,
   formatTime24To12,
   getShareableAppOrigin,
+  INSTITUTION_LABEL,
   OWNER_ADMIN_EMAIL,
   timeToMinutes,
   type AdminDoc,
@@ -252,6 +253,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
   const handleLoadOfficialIntoDraft = () => {
     const official = OFFICIAL_MASTER_TIMETABLES[activeBatch];
+    if (!official?.length) {
+      showToast(`No built-in timetable is configured for ${BATCH_LABEL_MAP[activeBatch]}.`);
+      return;
+    }
     setDraftSlots(
       official.map((slot, idx) => ({
         tempId: `official_${Date.now()}_${idx}`,
@@ -363,16 +368,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     setErrorMessage(null);
     try {
       const affectedBatches = Array.from(new Set(validRows.map((r) => r.batch)));
-      const existingSlotsByBatch: Record<BatchId, TimetableSlotDoc[]> = {
-        BSC_BED: [],
-        BCOM_BED: [],
-        BA_BED: [],
-      };
-      const existingSubjectsByBatch: Record<BatchId, SubjectDoc[]> = {
-        BSC_BED: [],
-        BCOM_BED: [],
-        BA_BED: [],
-      };
+      const existingSlotsByBatch: Partial<Record<BatchId, TimetableSlotDoc[]>> = {};
+      const existingSubjectsByBatch: Partial<Record<BatchId, SubjectDoc[]>> = {};
 
       await Promise.all(
         affectedBatches.map(async (b) => {
@@ -444,7 +441,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     setErrorMessage(null);
     try {
       if (usingDefaultSubjects) {
-        const baseList = OFFICIAL_STREAM_SUBJECTS[activeBatch].map((s) => ({
+        const baseList = (OFFICIAL_STREAM_SUBJECTS[activeBatch] || []).map((s) => ({
           name: s.name,
           code: s.code,
           defaultTeacher: s.defaultTeacher,
@@ -567,21 +564,27 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     setErrorMessage(null);
     try {
       let totalAdded = 0;
+      let syncedGroups = 0;
       for (const batchMeta of BATCH_LIST) {
+        const defaults = OFFICIAL_STREAM_SUBJECTS[batchMeta.id];
+        if (!defaults?.length) continue;
         const existingData = await fetchBatchSlotsAndSubjects(batchMeta.id);
         const added = await seedStreamSubjects({
           batch: batchMeta.id,
-          subjects: OFFICIAL_STREAM_SUBJECTS[batchMeta.id],
+          subjects: defaults,
           existingSubjects: existingData.subjects,
           replaceExisting: false,
           adminUid,
         });
         totalAdded += added;
+        syncedGroups += 1;
       }
       showToast(
-        totalAdded > 0
-          ? `Synced ${totalAdded} official 2026–27 subjects across B.Sc. B.Ed., B.Com. B.Ed., and B.A. B.Ed.`
-          : 'All 3 streams already have the official 2026–27 subjects synced.'
+        syncedGroups === 0
+          ? 'No built-in subject catalogs are configured for these groups.'
+          : totalAdded > 0
+            ? `Synced ${totalAdded} built-in subjects across ${syncedGroups} group${syncedGroups === 1 ? '' : 's'}.`
+            : `Built-in subjects are already synced across ${syncedGroups} group${syncedGroups === 1 ? '' : 's'}.`
       );
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : 'Failed to sync subjects to cloud.');
@@ -591,12 +594,17 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   };
 
   const handleRestoreOfficialStreamSubjects = async () => {
+    const defaults = OFFICIAL_STREAM_SUBJECTS[activeBatch];
+    if (!defaults?.length) {
+      setErrorMessage(`No built-in subject catalog is configured for ${BATCH_LABEL_MAP[activeBatch]}.`);
+      return;
+    }
     setSyncingSubjects(true);
     setErrorMessage(null);
     try {
       const added = await seedStreamSubjects({
         batch: activeBatch,
-        subjects: OFFICIAL_STREAM_SUBJECTS[activeBatch],
+        subjects: defaults,
         existingSubjects: subjects,
         replaceExisting: true,
         adminUid,
@@ -700,7 +708,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const handleCopyBatchRegistrationLink = async (batch: BatchId, includeMessage = false) => {
     const url = buildBatchInviteUrl(batch, customShareOrigin);
     const text = includeMessage
-      ? `Join ClassBell for ${BATCH_LABEL_MAP[batch]} (School of Education, Berhampur University) using your official batch link so your account is verified for ${BATCH_LABEL_MAP[batch]} teacher-arrival alerts:\n${url}`
+      ? `Join ClassBell for ${BATCH_LABEL_MAP[batch]} (${INSTITUTION_LABEL}) using your group link so your account is verified for ${BATCH_LABEL_MAP[batch]} teacher-arrival alerts:\n${url}`
       : url;
     const ok = await copyTextToClipboard(text);
     if (ok) {
@@ -802,7 +810,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
   const buildInviteMessage = (targetEmail: string) => {
     const appUrl = getShareableAppOrigin(customShareOrigin);
-    return `You have been granted Admin access on ClassBell (School of Education, Berhampur University).\n\nSign in with Google using ${targetEmail} to manage timetables, subjects, classrooms, and live class alerts:\n${appUrl}`;
+    return `You have been granted Admin access on ClassBell (${INSTITUTION_LABEL}).\n\nSign in with Google using ${targetEmail} to manage timetables, subjects, classrooms, and live class alerts:\n${appUrl}`;
   };
 
   const buildMailtoHref = (targetEmail: string) => {
@@ -963,31 +971,34 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               <div>
                 <h3 className="text-lg font-bold text-white">Scan or Edit Printed Timetable</h3>
                 <p className="mt-1 text-xs sm:text-sm text-white/65 max-w-2xl">
-                  The official 2026–27 Berhampur University timetables are built in for all 3
-                  batches. When the timetable changes, snap a photo/PDF of the new printed sheet or
-                  load the official schedule below to edit individual periods.
+                  Built-in timetable data is available for some groups. Upload a printed schedule
+                  or add periods manually to set up any other batch, section, or group.
                 </p>
               </div>
 
               <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={handleLoadOfficialIntoDraft}
-                  className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-sky-400/35 bg-sky-500/15 px-3.5 text-xs font-semibold text-sky-200 transition hover:bg-sky-500/25 whitespace-nowrap"
-                >
-                  <Sparkles className="h-4 w-4" />
-                  <span>Edit Official 2026–27 Copy</span>
-                </button>
+                {OFFICIAL_MASTER_TIMETABLES[activeBatch]?.length ? (
+                  <button
+                    type="button"
+                    onClick={handleLoadOfficialIntoDraft}
+                    className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-sky-400/35 bg-sky-500/15 px-3.5 text-xs font-semibold text-sky-200 transition hover:bg-sky-500/25 whitespace-nowrap"
+                  >
+                    <Sparkles className="h-4 w-4" />
+                    <span>Edit Built-in Timetable</span>
+                  </button>
+                ) : null}
 
                 <select
                   value={scanTargetBatch}
                   onChange={(e) => setScanTargetBatch(e.target.value as BatchId | 'AUTO')}
                   className="min-h-[44px] rounded-xl border border-white/15 bg-slate-900 px-3 text-xs font-semibold text-white focus:border-emerald-400 focus:outline-none"
                 >
-                  <option value="BSC_BED">Target: B.Sc. B.Ed.</option>
-                  <option value="BCOM_BED">Target: B.Com. B.Ed.</option>
-                  <option value="BA_BED">Target: B.A. B.Ed.</option>
-                  <option value="AUTO">Auto-detect all batches</option>
+                  {BATCH_LIST.map((batch) => (
+                    <option key={batch.id} value={batch.id}>
+                      Target: {batch.label}
+                    </option>
+                  ))}
+                  <option value="AUTO">Auto-detect all groups</option>
                 </select>
 
                 <input
@@ -1338,19 +1349,22 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 <span className="font-mono text-xs text-white/55 tabular-nums">
                   {sortedActiveSlots.length > 0
                     ? `${sortedActiveSlots.length} custom periods`
-                    : 'Using built-in 2026–27 official master'}
+                    : OFFICIAL_MASTER_TIMETABLES[activeBatch]
+                      ? 'Using built-in master timetable'
+                      : 'No timetable published yet'}
                 </span>
               </div>
 
               {sortedActiveSlots.length === 0 ? (
                 <div className="py-10 text-center space-y-3">
                   <p className="text-sm text-white/65">
-                    Students currently see the complete official 2026–27 Berhampur University
-                    timetable for {BATCH_LABEL_MAP[activeBatch]}.
+                    {OFFICIAL_MASTER_TIMETABLES[activeBatch]?.length
+                      ? `Students currently see the built-in timetable for ${BATCH_LABEL_MAP[activeBatch]}.`
+                      : `No timetable has been published for ${BATCH_LABEL_MAP[activeBatch]} yet.`}
                   </p>
                   <p className="text-xs text-white/45">
-                    Click "Edit Official 2026–27 Copy" or upload a new printed sheet above whenever
-                    you want to publish custom revisions.
+                    Load a built-in timetable when available, upload a printed schedule, or add
+                    periods manually to publish this group's schedule.
                   </p>
                 </div>
               ) : (
@@ -1403,11 +1417,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           <div className="glass-card rounded-2xl p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
             <div>
               <h3 className="text-base font-bold text-white">
-                Official Stream Subjects & Assigned Teachers
+                Group Subjects & Assigned Teachers
               </h3>
               <p className="mt-0.5 text-xs text-white/60">
-                Pre-loaded from the 2026–27 Berhampur University master timetables for each stream.
-                Edit teachers inline or sync all 3 streams to the cloud.
+                Add and manage the subject catalog for each group. Built-in catalogs are available
+                for the default B.Ed. groups.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -1418,7 +1432,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-emerald-500 px-4 text-xs font-bold text-slate-950 transition hover:bg-emerald-400 disabled:opacity-60 whitespace-nowrap"
               >
                 <Sparkles className="h-3.5 w-3.5" />
-                <span>{syncingSubjects ? 'Syncing...' : 'Sync All 3 Streams to Cloud'}</span>
+                <span>{syncingSubjects ? 'Syncing...' : 'Sync Built-in Catalogs to Cloud'}</span>
               </button>
               {!usingDefaultSubjects && (
                 <button
@@ -2061,7 +2075,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   maxLength={100}
                   value={inviteNote}
                   onChange={(e) => setInviteNote(e.target.value)}
-                  placeholder="e.g. B.Sc. B.Ed. Batch Admin"
+                  placeholder="e.g. Department Batch Admin"
                   className="mt-1 w-full min-h-[44px] rounded-xl border border-white/15 bg-white/[0.04] px-3.5 text-sm text-white placeholder:text-white/35 focus:border-emerald-400 focus:outline-none"
                 />
               </div>

@@ -64,7 +64,7 @@ service cloud.firestore {
     }
 
     function isValidBatch(batch) {
-      return batch is string && batch in ['BSC_BED', 'BCOM_BED', 'BA_BED'];
+      return isValidId(batch);
     }
 
     function isValidString(val, minLen, maxLen) {
@@ -312,7 +312,7 @@ service cloud.firestore {
     // -------------------------------------------------------------------------
     match /userProfiles/{userId} {
       allow get: if isSignedIn() && isValidId(userId);
-      allow list: if isSignedIn() && resource.data.batch in ['BSC_BED', 'BCOM_BED', 'BA_BED'];
+      allow list: if isSignedIn() && isValidBatch(resource.data.batch);
 
       allow create: if isVerifiedUser() &&
         isValidId(userId) &&

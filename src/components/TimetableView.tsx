@@ -166,7 +166,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
               {MASTER_TIMETABLE_META.title}
             </h2>
             <p className="mt-1.5 text-xs sm:text-sm text-white/60">
-              {officialPdf.streamSubtitle} · {MASTER_TIMETABLE_META.reference}
+              {officialPdf?.streamSubtitle || BATCH_LABEL_MAP[batch]} · {MASTER_TIMETABLE_META.reference}
             </p>
             {usingCloudOverride && (
               <p className="mt-1 text-xs text-sky-400">
@@ -176,23 +176,27 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => setShowPdfModal(true)}
-              className="inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-white/15 bg-white/[0.05] px-3.5 text-xs font-semibold text-white/85 transition hover:bg-white/10 whitespace-nowrap"
-            >
-              <FileText className="h-4 w-4 text-sky-400" />
-              <span>Original PDF</span>
-            </button>
+            {officialPdf && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setShowPdfModal(true)}
+                  className="inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-white/15 bg-white/[0.05] px-3.5 text-xs font-semibold text-white/85 transition hover:bg-white/10 whitespace-nowrap"
+                >
+                  <FileText className="h-4 w-4 text-sky-400" />
+                  <span>Original PDF</span>
+                </button>
 
-            <a
-              href={officialPdf.url}
-              download
-              className="inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-white/15 bg-white/[0.05] px-3.5 text-xs font-semibold text-white/85 transition hover:bg-white/10 whitespace-nowrap"
-            >
-              <Download className="h-4 w-4 text-emerald-400" />
-              <span>Download</span>
-            </a>
+                <a
+                  href={officialPdf.url}
+                  download
+                  className="inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-white/15 bg-white/[0.05] px-3.5 text-xs font-semibold text-white/85 transition hover:bg-white/10 whitespace-nowrap"
+                >
+                  <Download className="h-4 w-4 text-emerald-400" />
+                  <span>Download</span>
+                </a>
+              </>
+            )}
 
             {isAdmin && (
               <button
@@ -621,7 +625,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
       )}
 
       {/* Official PDF Viewer Modal */}
-      {showPdfModal && (
+      {showPdfModal && officialPdf && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-3 sm:p-6">
           <div className="glass-card-elevated flex h-[88dvh] w-full max-w-5xl flex-col rounded-2xl overflow-hidden">
             <div className="flex items-center justify-between gap-4 border-b border-white/10 px-5 py-3.5">

@@ -115,17 +115,16 @@ function readStoredInvitedBatch(): BatchId | null {
       window.sessionStorage.getItem(JOIN_BATCH_STORAGE_KEY) ||
       window.localStorage.getItem(JOIN_BATCH_STORAGE_KEY);
     if (!raw) return null;
-    if (raw === 'BSC_BED' || raw === 'BCOM_BED' || raw === 'BA_BED') {
-      return raw;
-    }
+    if (BATCH_LIST.some((batch) => batch.id === raw)) return raw;
     const parsed = JSON.parse(raw) as {batch?: string; ts?: number};
+    const invitedGroup = BATCH_LIST.find((batch) => batch.id === parsed?.batch);
     if (
       parsed &&
-      (parsed.batch === 'BSC_BED' || parsed.batch === 'BCOM_BED' || parsed.batch === 'BA_BED') &&
+      invitedGroup &&
       typeof parsed.ts === 'number' &&
       Date.now() - parsed.ts < JOIN_BATCH_EXPIRY_MS
     ) {
-      return parsed.batch;
+      return invitedGroup.id;
     }
   } catch {
     // ignore storage errors
@@ -184,7 +183,7 @@ export default function App() {
   const [onboardingError, setOnboardingError] = useState<string | null>(null);
 
   const [activeView, setActiveView] = useState<AppView>('dashboard');
-  const [activeBatch, setActiveBatch] = useState<BatchId>('BSC_BED');
+  const [activeBatch, setActiveBatch] = useState<BatchId>(BATCH_LIST[0].id);
 
   // Batch invite link captured from URL (?join=..., #join=..., or /join/...)
   const [invitedBatch, setInvitedBatch] = useState<BatchId | null>(() => {
@@ -773,7 +772,10 @@ export default function App() {
   );
 
   const effectiveTimetableSlots = useMemo(
-    () => (timetableSlots.length > 0 ? timetableSlots : OFFICIAL_MASTER_TIMETABLES[activeBatch]),
+    () =>
+      timetableSlots.length > 0
+        ? timetableSlots
+        : (OFFICIAL_MASTER_TIMETABLES[activeBatch] || []),
     [timetableSlots, activeBatch]
   );
 
