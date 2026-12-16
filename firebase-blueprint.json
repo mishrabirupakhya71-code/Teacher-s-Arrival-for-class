@@ -1,5 +1,63 @@
 {
   "entities": {
+    "University": {
+      "title": "University",
+      "description": "University workspace created by its verified first administrator.",
+      "type": "object",
+      "properties": {
+        "id": {"type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$"},
+        "name": {"type": "string", "minLength": 2, "maxLength": 120},
+        "ownerUid": {"type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$"},
+        "createdAt": {"type": "string", "format": "date-time"}
+      },
+      "required": ["id", "name", "ownerUid", "createdAt"]
+    },
+    "Department": {
+      "title": "Department",
+      "description": "Department configured within a university workspace.",
+      "type": "object",
+      "properties": {
+        "id": {"type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$"},
+        "universityId": {"type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$"},
+        "name": {"type": "string", "minLength": 2, "maxLength": 100},
+        "createdByUid": {"type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$"},
+        "createdAt": {"type": "string", "format": "date-time"}
+      },
+      "required": ["id", "universityId", "name", "createdByUid", "createdAt"]
+    },
+    "Branch": {
+      "title": "Branch",
+      "description": "Branch or program configured within a university department.",
+      "type": "object",
+      "properties": {
+        "id": {"type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$"},
+        "universityId": {"type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$"},
+        "departmentId": {"type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$"},
+        "name": {"type": "string", "minLength": 2, "maxLength": 100},
+        "createdByUid": {"type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$"},
+        "createdAt": {"type": "string", "format": "date-time"}
+      },
+      "required": ["id", "universityId", "departmentId", "name", "createdByUid", "createdAt"]
+    },
+    "BatchInstitution": {
+      "title": "BatchInstitution",
+      "description": "Active student cohort and registration target attached to a university, department, and branch.",
+      "type": "object",
+      "properties": {
+        "id": {"type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$"},
+        "universityId": {"type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$"},
+        "universityName": {"type": "string", "minLength": 2, "maxLength": 120},
+        "departmentId": {"type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$"},
+        "departmentName": {"type": "string", "minLength": 2, "maxLength": 100},
+        "branchId": {"type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$"},
+        "branchName": {"type": "string", "minLength": 2, "maxLength": 100},
+        "cohortName": {"type": "string", "minLength": 2, "maxLength": 80},
+        "ownerUid": {"type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$"},
+        "active": {"type": "boolean"},
+        "createdAt": {"type": "string", "format": "date-time"}
+      },
+      "required": ["id", "universityId", "universityName", "departmentId", "departmentName", "branchId", "branchName", "cohortName", "ownerUid", "active", "createdAt"]
+    },
     "UserPrivate": {
       "title": "UserPrivate",
       "description": "Private student or admin account record containing email PII, accessible only to the owner and verified admins.",
@@ -24,7 +82,47 @@
         },
         "batch": {
           "type": "string",
-          "enum": ["BSC_BED", "BCOM_BED", "BA_BED"]
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "universityId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "universityName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "departmentId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "departmentName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "branchId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "branchName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "cohortName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
         },
         "createdAt": {
           "type": "string",
@@ -55,7 +153,15 @@
         },
         "batch": {
           "type": "string",
-          "enum": ["BSC_BED", "BCOM_BED", "BA_BED"]
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "universityId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
         "updatedAt": {
           "type": "string",
@@ -141,7 +247,9 @@
       "properties": {
         "batch": {
           "type": "string",
-          "enum": ["BSC_BED", "BCOM_BED", "BA_BED"]
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
         "name": {
           "type": "string",
@@ -220,7 +328,9 @@
       "properties": {
         "batch": {
           "type": "string",
-          "enum": ["BSC_BED", "BCOM_BED", "BA_BED"]
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
         "dayOfWeek": {
           "type": "integer"
@@ -288,7 +398,9 @@
       "properties": {
         "batch": {
           "type": "string",
-          "enum": ["BSC_BED", "BCOM_BED", "BA_BED"]
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
         "status": {
           "type": "string",
@@ -439,7 +551,9 @@
       "properties": {
         "batch": {
           "type": "string",
-          "enum": ["BSC_BED", "BCOM_BED", "BA_BED"]
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
         "name": {
           "type": "string",
@@ -510,6 +624,22 @@
     }
   },
   "firestore": {
+    "/universities/{universityId}": {
+      "schema": {"$ref": "#/entities/University"},
+      "description": "University workspace owned by its verified first administrator."
+    },
+    "/universities/{universityId}/departments/{departmentId}": {
+      "schema": {"$ref": "#/entities/Department"},
+      "description": "University department created by its owner."
+    },
+    "/universities/{universityId}/branches/{branchId}": {
+      "schema": {"$ref": "#/entities/Branch"},
+      "description": "Branch or program created within a university department."
+    },
+    "/batches/{batchId}": {
+      "schema": {"$ref": "#/entities/BatchInstitution"},
+      "description": "Cohort registration target with university hierarchy metadata and its cohort admin."
+    },
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserPrivate" },
       "description": "Private user documents storing email and locked registered batch (owner and admin read only)."

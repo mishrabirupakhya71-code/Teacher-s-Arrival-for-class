@@ -26,7 +26,7 @@ export const MASTER_TIMETABLE_META = {
   ],
 };
 
-export const OFFICIAL_TIMETABLE_PDFS: Record<BatchId, {url: string; streamSubtitle: string}> = {
+export const OFFICIAL_TIMETABLE_PDFS: Partial<Record<BatchId, {url: string; streamSubtitle: string}>> = {
   BSC_BED: {
     url: '/assets/aistudio/BSc_BEd_Timetable_2026_eac88d07.pdf',
     streamSubtitle: 'Integrated Science & Education Stream',
@@ -135,7 +135,7 @@ function makeSlot(
   };
 }
 
-export const OFFICIAL_MASTER_TIMETABLES: Record<BatchId, TimetableSlotDoc[]> = {
+export const OFFICIAL_MASTER_TIMETABLES: Partial<Record<BatchId, TimetableSlotDoc[]>> = {
   // ---------------------------------------------------------------------------
   // B.A. B.Ed. — Integrated Arts & Education Stream (w.e.f. 30/11/26)
   // ---------------------------------------------------------------------------
@@ -283,7 +283,7 @@ export interface OfficialStreamSubject {
   group: 'core' | 'other';
 }
 
-export const OFFICIAL_STREAM_SUBJECTS: Record<BatchId, OfficialStreamSubject[]> = {
+export const OFFICIAL_STREAM_SUBJECTS: Partial<Record<BatchId, OfficialStreamSubject[]>> = {
   // B.Sc. B.Ed. — Integrated Science & Education Stream
   BSC_BED: [
     {
@@ -502,7 +502,7 @@ export const OFFICIAL_STREAM_SUBJECTS: Record<BatchId, OfficialStreamSubject[]> 
 };
 
 export function deriveDefaultSubjectsForBatch(batch: BatchId): SubjectDoc[] {
-  return OFFICIAL_STREAM_SUBJECTS[batch].map((sub, idx) => ({
+  return (OFFICIAL_STREAM_SUBJECTS[batch] || []).map((sub, idx) => ({
     id: `default_sub_${batch}_${idx + 1}`,
     batch,
     name: sub.name,

@@ -36,10 +36,12 @@ import {
   formatTime24To12,
   getShareableAppOrigin,
   OWNER_ADMIN_EMAIL,
+  isBuiltInBatch,
   timeToMinutes,
   type AdminDoc,
   type AdminEmailGrantDoc,
   type BatchId,
+  type BatchMeta,
   type BatchRoomDoc,
   type ClassroomDoc,
   type ParsedTimetableDraftSlot,
@@ -86,6 +88,9 @@ interface AdminPanelProps {
   adminUid: string;
   adminEmail: string;
   activeBatch: BatchId;
+  batchOptions: BatchMeta[];
+  tenantScoped: boolean;
+  universityName: string;
   onChangeBatch: (batch: BatchId) => void;
   timetableSlots: TimetableSlotDoc[];
   subjects: SubjectDoc[];
@@ -111,6 +116,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   adminUid,
   adminEmail,
   activeBatch,
+  batchOptions,
+  tenantScoped,
+  universityName,
   onChangeBatch,
   timetableSlots,
   subjects,
@@ -201,9 +209,14 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     setEditingSubjectId(null);
   }, [activeBatch]);
 
-  const usingDefaultSubjects = subjects.length === 0;
+  const usingDefaultSubjects = isBuiltInBatch(activeBatch) && subjects.length === 0;
   const displayedSubjects = useMemo(
-    () => (subjects.length > 0 ? subjects : deriveDefaultSubjectsForBatch(activeBatch)),
+    () =>
+      subjects.length > 0
+        ? subjects
+        : isBuiltInBatch(activeBatch)
+          ? deriveDefaultSubjectsForBatch(activeBatch)
+          : [],
     [subjects, activeBatch]
   );
 
@@ -229,11 +242,20 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     setLoadingMembers(true);
     setErrorMessage(null);
     try {
-      const [u, a, e] = await Promise.all([
-        listAllUsersForAdmin(),
-        listAdminsForAdmin(),
-        listAdminEmailGrants(),
-      ]);
+      let u: UserPrivateDoc[];
+      let a: AdminDoc[];
+      let e: AdminEmailGrantDoc[];
+      if (tenantScoped) {
+        u = await listAllUsersForAdmin(activeBatch);
+        a = [];
+        e = [];
+      } else {
+        [u, a, e] = await Promise.all([
+          listAllUsersForAdmin(),
+          listAdminsForAdmin(),
+          listAdminEmailGrants(),
+        ]);
+      }
       setAllUsers(u);
       setAdminDocs(a);
       setEmailGrants(e);
@@ -248,10 +270,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     if (tab === 'admins') {
       void loadMembers();
     }
-  }, [tab]);
+  }, [tab, activeBatch, tenantScoped]);
 
   const handleLoadOfficialIntoDraft = () => {
-    const official = OFFICIAL_MASTER_TIMETABLES[activeBatch];
+    const official = OFFICIAL_MASTER_TIMETABLES[activeBatch] || [];
     setDraftSlots(
       official.map((slot, idx) => ({
         tempId: `official_${Date.now()}_${idx}`,
@@ -444,7 +466,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     setErrorMessage(null);
     try {
       if (usingDefaultSubjects) {
-        const baseList = OFFICIAL_STREAM_SUBJECTS[activeBatch].map((s) => ({
+        const baseList = (OFFICIAL_STREAM_SUBJECTS[activeBatch] || []).map((s) => ({
           name: s.name,
           code: s.code,
           defaultTeacher: s.defaultTeacher,
@@ -571,7 +593,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         const existingData = await fetchBatchSlotsAndSubjects(batchMeta.id);
         const added = await seedStreamSubjects({
           batch: batchMeta.id,
-          subjects: OFFICIAL_STREAM_SUBJECTS[batchMeta.id],
+          subjects: OFFICIAL_STREAM_SUBJECTS[batchMeta.id] || [],
           existingSubjects: existingData.subjects,
           replaceExisting: false,
           adminUid,
@@ -596,7 +618,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     try {
       const added = await seedStreamSubjects({
         batch: activeBatch,
-        subjects: OFFICIAL_STREAM_SUBJECTS[activeBatch],
+        subjects: OFFICIAL_STREAM_SUBJECTS[activeBatch] || [],
         existingSubjects: subjects,
         replaceExisting: true,
         adminUid,
@@ -700,7 +722,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const handleCopyBatchRegistrationLink = async (batch: BatchId, includeMessage = false) => {
     const url = buildBatchInviteUrl(batch, customShareOrigin);
     const text = includeMessage
-      ? `Join ClassBell for ${BATCH_LABEL_MAP[batch]} (School of Education, Berhampur University) using your official batch link so your account is verified for ${BATCH_LABEL_MAP[batch]} teacher-arrival alerts:\n${url}`
+      ? `Join ClassBell for ${BATCH_LABEL_MAP[batch]} (${universityName || 'your university'}) using your official cohort link so your account is verified for ${BATCH_LABEL_MAP[batch]} teacher-arrival alerts:\n${url}`
       : url;
     const ok = await copyTextToClipboard(text);
     if (ok) {
@@ -879,17 +901,18 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         <div>
           <p className="text-xs font-medium text-emerald-400">Admin Console</p>
           <h2 className="mt-1 text-2xl sm:text-3xl font-bold text-white">
-            Timetables, Catalogs & Roles
+            {tenantScoped ? universityName : 'Timetables, Catalogs & Roles'}
           </h2>
           <p className="mt-1 text-sm text-white/60">
-            Scan printed timetables to refresh schedules anytime, manage subjects & rooms, and send
-            admin roles to any email.
+            {tenantScoped
+              ? 'Add your cohort timetable and subjects, then share the registration link with students.'
+              : 'Scan printed timetables to refresh schedules anytime, manage subjects & rooms, and send admin roles to any email.'}
           </p>
         </div>
 
         {(tab === 'timetable' || tab === 'subjects' || tab === 'classrooms') && (
           <div className="flex items-center gap-1 rounded-xl border border-white/10 bg-white/[0.04] p-1">
-            {BATCH_LIST.map((b) => (
+            {batchOptions.map((b) => (
               <button
                 key={b.id}
                 type="button"
@@ -921,7 +944,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   : `Rooms (${approvedBatchRooms.length + classrooms.length})`,
               icon: DoorOpen,
             },
-            {id: 'admins', label: 'Batch Links & Admins', icon: Users},
+            {id: 'admins', label: tenantScoped ? 'Registration' : 'Batch Links & Admins', icon: Users},
           ] as const
         ).map((item) => {
           const Icon = item.icon;
@@ -961,34 +984,36 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           <div className="glass-card-elevated rounded-2xl p-5 sm:p-6">
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
               <div>
-                <h3 className="text-lg font-bold text-white">Scan or Edit Printed Timetable</h3>
+                <h3 className="text-lg font-bold text-white">
+                  {tenantScoped ? 'Build Cohort Timetable' : 'Scan or Edit Printed Timetable'}
+                </h3>
                 <p className="mt-1 text-xs sm:text-sm text-white/65 max-w-2xl">
-                  The official 2026–27 Berhampur University timetables are built in for all 3
-                  batches. When the timetable changes, snap a photo/PDF of the new printed sheet or
-                  load the official schedule below to edit individual periods.
+                  {tenantScoped
+                    ? 'Add periods manually for your university, then publish them for students.'
+                    : 'The official 2026–27 Berhampur University timetables are built in for all 3 batches. When the timetable changes, snap a photo/PDF of the new printed sheet or load the official schedule below to edit individual periods.'}
                 </p>
               </div>
 
               <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-                <button
+                {!tenantScoped && <button
                   type="button"
                   onClick={handleLoadOfficialIntoDraft}
                   className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-sky-400/35 bg-sky-500/15 px-3.5 text-xs font-semibold text-sky-200 transition hover:bg-sky-500/25 whitespace-nowrap"
                 >
                   <Sparkles className="h-4 w-4" />
                   <span>Edit Official 2026–27 Copy</span>
-                </button>
+                </button>}
 
-                <select
+                {!tenantScoped && <select
                   value={scanTargetBatch}
                   onChange={(e) => setScanTargetBatch(e.target.value as BatchId | 'AUTO')}
                   className="min-h-[44px] rounded-xl border border-white/15 bg-slate-900 px-3 text-xs font-semibold text-white focus:border-emerald-400 focus:outline-none"
                 >
-                  <option value="BSC_BED">Target: B.Sc. B.Ed.</option>
-                  <option value="BCOM_BED">Target: B.Com. B.Ed.</option>
-                  <option value="BA_BED">Target: B.A. B.Ed.</option>
-                  <option value="AUTO">Auto-detect all batches</option>
-                </select>
+                  {batchOptions.map((option) => (
+                    <option key={option.id} value={option.id}>Target: {option.label}</option>
+                  ))}
+                  {!tenantScoped && <option value="AUTO">Auto-detect all batches</option>}
+                </select>}
 
                 <input
                   ref={fileInputRef}
@@ -998,7 +1023,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   className="hidden"
                 />
 
-                <button
+                {!tenantScoped && <button
                   type="button"
                   disabled={scanning}
                   onClick={() => fileInputRef.current?.click()}
@@ -1015,7 +1040,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                       <span>Upload Photo or PDF</span>
                     </>
                   )}
-                </button>
+                </button>}
               </div>
             </div>
 
@@ -1083,7 +1108,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                               }
                               className="h-9 rounded-lg border border-white/10 bg-slate-900 px-2 text-xs text-white"
                             >
-                              {BATCH_LIST.map((b) => (
+                              {batchOptions.map((b) => (
                                 <option key={b.id} value={b.id}>
                                   {b.label}
                                 </option>
@@ -1338,20 +1363,25 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 <span className="font-mono text-xs text-white/55 tabular-nums">
                   {sortedActiveSlots.length > 0
                     ? `${sortedActiveSlots.length} custom periods`
-                    : 'Using built-in 2026–27 official master'}
+                    : tenantScoped
+                      ? 'No timetable published'
+                      : 'Using built-in 2026–27 official master'}
                 </span>
               </div>
 
               {sortedActiveSlots.length === 0 ? (
                 <div className="py-10 text-center space-y-3">
                   <p className="text-sm text-white/65">
-                    Students currently see the complete official 2026–27 Berhampur University
-                    timetable for {BATCH_LABEL_MAP[activeBatch]}.
+                    {tenantScoped
+                      ? `No timetable has been published for ${BATCH_LABEL_MAP[activeBatch]} yet.`
+                      : `Students currently see the complete official 2026–27 Berhampur University timetable for ${BATCH_LABEL_MAP[activeBatch]}.`}
                   </p>
-                  <p className="text-xs text-white/45">
-                    Click "Edit Official 2026–27 Copy" or upload a new printed sheet above whenever
-                    you want to publish custom revisions.
-                  </p>
+                  {!tenantScoped && (
+                    <p className="text-xs text-white/45">
+                      Click "Edit Official 2026–27 Copy" or upload a new printed sheet above whenever
+                      you want to publish custom revisions.
+                    </p>
+                  )}
                 </div>
               ) : (
                 <div className="divide-y divide-white/[0.07] max-h-[480px] overflow-y-auto pr-1">
@@ -1406,12 +1436,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 Official Stream Subjects & Assigned Teachers
               </h3>
               <p className="mt-0.5 text-xs text-white/60">
-                Pre-loaded from the 2026–27 Berhampur University master timetables for each stream.
-                Edit teachers inline or sync all 3 streams to the cloud.
+                {tenantScoped
+                  ? 'Create this cohort’s subject catalog from scratch.'
+                  : 'Pre-loaded from the 2026–27 Berhampur University master timetables for each stream. Edit teachers inline or sync all 3 streams to the cloud.'}
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2 shrink-0">
-              <button
+              {!tenantScoped && <button
                 type="button"
                 disabled={syncingSubjects}
                 onClick={() => void handleSyncAllStreamsToCloud()}
@@ -1419,8 +1450,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               >
                 <Sparkles className="h-3.5 w-3.5" />
                 <span>{syncingSubjects ? 'Syncing...' : 'Sync All 3 Streams to Cloud'}</span>
-              </button>
-              {!usingDefaultSubjects && (
+              </button>}
+              {!tenantScoped && !usingDefaultSubjects && (
                 <button
                   type="button"
                   disabled={syncingSubjects}
@@ -1498,7 +1529,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   </p>
                 </div>
                 <div className="flex items-center gap-1 rounded-xl border border-white/10 bg-white/[0.03] p-1">
-                  {BATCH_LIST.map((b) => (
+                  {batchOptions.map((b) => (
                     <button
                       key={b.id}
                       type="button"
@@ -1799,14 +1830,14 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 >
                   {savingRoom ? 'Saving...' : `Add Live to ${BATCH_LABEL_MAP[activeBatch]}`}
                 </button>
-                <button
+                {!tenantScoped && <button
                   type="button"
                   disabled={savingRoom || !newRoomName.trim()}
                   onClick={(e) => void handleAddClassroom(e)}
                   className="w-full min-h-[40px] rounded-xl border border-white/12 bg-white/[0.04] text-xs font-semibold text-white/75 hover:bg-white/10 disabled:opacity-50"
                 >
                   Add as Shared Room (All 3 Batches)
-                </button>
+                </button>}
               </div>
             </form>
 
@@ -1922,7 +1953,53 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       )}
 
       {/* TAB 4: BATCH REGISTRATION LINKS + SEND ADMIN ROLE BY EMAIL + SIGNED-IN MEMBERS */}
-      {tab === 'admins' && (
+      {tab === 'admins' && tenantScoped && (
+        <div className="space-y-5">
+          <section className="glass-card-elevated rounded-2xl p-5 sm:p-6 space-y-4">
+            <div className="flex items-center gap-2 text-emerald-300">
+              <Link2 className="h-4 w-4" />
+              <span className="text-xs font-semibold">Student registration</span>
+            </div>
+            <h3 className="text-lg font-bold text-white">{BATCH_LABEL_MAP[activeBatch]}</h3>
+            <p className="text-sm text-white/65">
+              Share this link with students in {universityName}. They sign in with Google and are
+              enrolled in this cohort automatically.
+            </p>
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <input
+                readOnly
+                value={buildBatchInviteUrl(activeBatch, customShareOrigin)}
+                aria-label="Cohort registration link"
+                onClick={(event) => event.currentTarget.select()}
+                className="min-w-0 flex-1 rounded-xl border border-white/12 bg-slate-950/60 px-3 text-xs text-white/80"
+              />
+              <button
+                type="button"
+                onClick={() => void handleCopyBatchRegistrationLink(activeBatch)}
+                className="min-h-[42px] rounded-xl bg-emerald-500 px-4 text-xs font-bold text-slate-950"
+              >
+                {copiedBatchLink === activeBatch ? 'Copied' : 'Copy link'}
+              </button>
+            </div>
+            <p className="text-xs text-white/50">
+              Students need a verified Google account. Only members enrolled in this cohort can
+              post arrival alerts.
+            </p>
+          </section>
+          <section className="glass-card rounded-2xl p-5 space-y-3">
+            <h4 className="text-sm font-bold text-white">Registered students ({allUsers.length})</h4>
+            {allUsers.map((member) => (
+              <p key={member.uid} className="border-t border-white/[0.07] pt-3 text-sm text-white/75">
+                {member.displayName} <span className="text-white/40">· {member.email}</span>
+              </p>
+            ))}
+            {allUsers.length === 0 && (
+              <p className="text-xs text-white/50">No students have joined this cohort yet.</p>
+            )}
+          </section>
+        </div>
+      )}
+      {tab === 'admins' && !tenantScoped && (
         <div className="space-y-6">
           {/* Batch-Specific Student Registration Links */}
           <div className="glass-card-elevated rounded-2xl p-5 sm:p-6 space-y-4">
@@ -1967,7 +2044,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
-              {BATCH_LIST.map((b) => {
+              {batchOptions.map((b) => {
                 const url = buildBatchInviteUrl(b.id, customShareOrigin);
                 const copied = copiedBatchLink === b.id;
                 return (
@@ -2242,7 +2319,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                           }
                           className="min-h-[40px] rounded-xl border border-white/12 bg-slate-900 px-3 text-xs font-semibold text-white focus:border-emerald-400 focus:outline-none disabled:opacity-50"
                         >
-                          {BATCH_LIST.map((b) => (
+                          {batchOptions.map((b) => (
                             <option key={b.id} value={b.id}>
                               {b.label}
                             </option>

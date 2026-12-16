@@ -1,6 +1,6 @@
 import type {Timestamp} from 'firebase/firestore';
 
-export type BatchId = 'BSC_BED' | 'BCOM_BED' | 'BA_BED';
+export type BatchId = string;
 export type SessionStatus = 'live' | 'ended' | 'false_alarm';
 export type SessionTag =
   | 'regular'
@@ -21,7 +21,7 @@ export interface BatchMeta {
   gradient: string;
 }
 
-export const BATCH_LIST: BatchMeta[] = [
+const DEFAULT_BATCH_LIST: BatchMeta[] = [
   {
     id: 'BSC_BED',
     label: 'B.Sc. B.Ed.',
@@ -42,11 +42,96 @@ export const BATCH_LIST: BatchMeta[] = [
   },
 ];
 
-export const BATCH_LABEL_MAP: Record<BatchId, string> = {
-  BSC_BED: 'B.Sc. B.Ed.',
-  BCOM_BED: 'B.Com. B.Ed.',
-  BA_BED: 'B.A. B.Ed.',
-};
+function loadBatchList(): BatchMeta[] {
+  const configured = import.meta.env.VITE_GROUPS?.trim();
+  if (!configured) return DEFAULT_BATCH_LIST;
+
+  let groups: unknown;
+  try {
+    groups = JSON.parse(configured);
+  } catch {
+    throw new Error('VITE_GROUPS must be a valid JSON array of group objects.');
+  }
+  if (!Array.isArray(groups) || groups.length === 0) {
+    throw new Error('VITE_GROUPS must contain at least one group.');
+  }
+
+  const seenIds = new Set<string>();
+  return groups.map((group: unknown, index: number) => {
+    if (!group || typeof group !== 'object') {
+      throw new Error(`VITE_GROUPS entry ${index + 1} must be an object.`);
+    }
+    const item = group as Record<string, unknown>;
+    const id = typeof item.id === 'string' ? item.id.trim() : '';
+    const label = typeof item.label === 'string' ? item.label.trim() : '';
+    const tagline = typeof item.tagline === 'string' ? item.tagline.trim() : '';
+    const gradient =
+      typeof item.gradient === 'string' && item.gradient.trim()
+        ? item.gradient.trim()
+        : 'from-emerald-500 to-teal-500';
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(id) || !label || label.length > 80) {
+      throw new Error(`VITE_GROUPS entry ${index + 1} needs a valid id and label (max 80 chars).`);
+    }
+    if (tagline.length > 120 || gradient.length > 120) {
+      throw new Error(`VITE_GROUPS entry ${index + 1} has a tagline or gradient that is too long.`);
+    }
+    const normalizedId = id.toUpperCase();
+    if (seenIds.has(normalizedId)) {
+      throw new Error(`VITE_GROUPS contains duplicate group id "${id}".`);
+    }
+    seenIds.add(normalizedId);
+    return {id, label, tagline, gradient};
+  });
+}
+
+export const BATCH_LIST = loadBatchList();
+const BUILT_IN_BATCH_LABELS: Record<BatchId, string> = Object.fromEntries(
+  DEFAULT_BATCH_LIST.map(({id, label}) => [id, label])
+);
+const configuredBatchLabels: Record<string, string> = Object.fromEntries(
+  BATCH_LIST.map(({id, label}) => [id, label])
+);
+const registeredBatchLabels = new Map<string, string>();
+
+export const BATCH_LABEL_MAP: Record<BatchId, string> = new Proxy(configuredBatchLabels, {
+  get(labels, batch: string) {
+    return labels[batch] || BUILT_IN_BATCH_LABELS[batch] || registeredBatchLabels.get(batch) || batch;
+  },
+});
+
+export function registerBatchLabel(batch: BatchId, label: string): void {
+  if (batch && label.trim()) registeredBatchLabels.set(batch, label.trim());
+}
+
+export function isBuiltInBatch(batch: BatchId): boolean {
+  return Object.prototype.hasOwnProperty.call(BUILT_IN_BATCH_LABELS, batch);
+}
+
+export function isConfiguredBatch(batch: BatchId): boolean {
+  return BATCH_LIST.some((group) => group.id === batch);
+}
+
+export const INSTITUTION_NAME =
+  import.meta.env.VITE_INSTITUTION_NAME?.trim() || 'Berhampur University';
+export const DEPARTMENT_NAME =
+  import.meta.env.VITE_DEPARTMENT_NAME?.trim() || 'School of Education';
+export const INSTITUTION_LABEL = `${DEPARTMENT_NAME}, ${INSTITUTION_NAME}`;
+
+export interface UniversitySetup {
+  universityName: string;
+  departmentName: string;
+  branchName: string;
+  cohortName: string;
+}
+
+export interface BatchInstitutionDoc extends UniversitySetup {
+  id: BatchId;
+  universityId: string;
+  departmentId: string;
+  branchId: string;
+  ownerUid: string;
+  active: boolean;
+}
 
 export const SESSION_TAG_META: Record<
   SessionTag,
@@ -74,6 +159,13 @@ export interface UserPrivateDoc {
   displayName: string;
   email: string;
   batch: BatchId;
+  universityId?: string;
+  universityName?: string;
+  departmentId?: string;
+  departmentName?: string;
+  branchId?: string;
+  branchName?: string;
+  cohortName?: string;
   createdAt?: Timestamp | null;
   updatedAt?: Timestamp | null;
 }
@@ -82,6 +174,7 @@ export interface UserPublicDoc {
   uid: string;
   displayName: string;
   batch: BatchId;
+  universityId?: string;
   updatedAt?: Timestamp | null;
 }
 
@@ -404,11 +497,12 @@ export function findCurrentOrUpcomingSlot(
 }
 
 function normalizeBatchToken(raw: string | null | undefined): BatchId | null {
-  const token = (raw || '').trim().toUpperCase().replace(/[^A-Z0-9_]/g, '');
-  if (token === 'BSC_BED' || token === 'BSCBED' || token === 'BSC') return 'BSC_BED';
-  if (token === 'BCOM_BED' || token === 'BCOMBED' || token === 'BCOM') return 'BCOM_BED';
-  if (token === 'BA_BED' || token === 'BABED' || token === 'BA') return 'BA_BED';
-  return null;
+  const token = (raw || '').trim();
+  const canonical = token.toUpperCase().replace(/[^A-Z0-9_]/g, '');
+  if (canonical === 'BSC_BED' || canonical === 'BSCBED' || canonical === 'BSC') return 'BSC_BED';
+  if (canonical === 'BCOM_BED' || canonical === 'BCOMBED' || canonical === 'BCOM') return 'BCOM_BED';
+  if (canonical === 'BA_BED' || canonical === 'BABED' || canonical === 'BA') return 'BA_BED';
+  return /^[a-zA-Z0-9_-]{1,128}$/.test(token) ? token : null;
 }
 
 export function parseBatchFromQuery(search?: string): BatchId | null {
@@ -463,7 +557,7 @@ export function getShareableAppOrigin(customOrigin?: string): string {
 
 export function buildBatchInviteUrl(batch: BatchId, customOrigin?: string): string {
   const origin = getShareableAppOrigin(customOrigin);
-  return `${origin}/?join=${batch}`;
+  return `${origin}/?join=${encodeURIComponent(batch)}`;
 }
 
 export async function copyTextToClipboard(text: string): Promise<boolean> {

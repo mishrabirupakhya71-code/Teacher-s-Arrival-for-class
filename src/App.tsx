@@ -43,9 +43,11 @@ import {
   adminDismissSession,
   castSessionVote,
   checkIsUserAdmin,
+  createUniversitySetup,
   deleteBatchRoom,
   endLiveSession,
   fetchUserPrivate,
+  fetchBatchInstitution,
   getUserVoteForSession,
   proposeBatchRooms,
   toggleAttendanceAlert,
@@ -73,8 +75,11 @@ import {
   formatTime24To12,
   getShareableAppOrigin,
   isSameLocalDay,
+  isBuiltInBatch,
+  isConfiguredBatch,
   isSlotWithinArrivalWindow,
   parseBatchFromQuery,
+  registerBatchLabel,
   timeToMinutes,
   timestampToDate,
   type BatchId,
@@ -88,7 +93,7 @@ import {
   type UserPrivateDoc,
   type VoteType,
 } from './types';
-import {BatchOnboarding, SignInScreen} from './components/AuthGate';
+import {BatchOnboarding, SignInScreen, UniversitySetupScreen} from './components/AuthGate';
 import {LiveClassCard, SessionHistoryRow} from './components/LiveClassCard';
 import {StatsCard} from './components/StatsCard';
 import {TeacherArrivedSheet} from './components/TeacherArrivedSheet';
@@ -115,13 +120,12 @@ function readStoredInvitedBatch(): BatchId | null {
       window.sessionStorage.getItem(JOIN_BATCH_STORAGE_KEY) ||
       window.localStorage.getItem(JOIN_BATCH_STORAGE_KEY);
     if (!raw) return null;
-    if (raw === 'BSC_BED' || raw === 'BCOM_BED' || raw === 'BA_BED') {
-      return raw;
-    }
+    if (/^[a-zA-Z0-9_-]{1,128}$/.test(raw)) return raw;
     const parsed = JSON.parse(raw) as {batch?: string; ts?: number};
     if (
       parsed &&
-      (parsed.batch === 'BSC_BED' || parsed.batch === 'BCOM_BED' || parsed.batch === 'BA_BED') &&
+      typeof parsed.batch === 'string' &&
+      /^[a-zA-Z0-9_-]{1,128}$/.test(parsed.batch) &&
       typeof parsed.ts === 'number' &&
       Date.now() - parsed.ts < JOIN_BATCH_EXPIRY_MS
     ) {
@@ -182,6 +186,7 @@ export default function App() {
   const [authError, setAuthError] = useState<string | null>(null);
   const [savingOnboarding, setSavingOnboarding] = useState(false);
   const [onboardingError, setOnboardingError] = useState<string | null>(null);
+  const [chooseBuiltInBatch, setChooseBuiltInBatch] = useState(false);
 
   const [activeView, setActiveView] = useState<AppView>('dashboard');
   const [activeBatch, setActiveBatch] = useState<BatchId>('BSC_BED');
@@ -256,6 +261,21 @@ export default function App() {
   const [notifIframeBlocked, setNotifIframeBlocked] = useState(() => isEmbeddedIframe());
   const [bannerToast, setBannerToast] = useState<LiveBannerToast | null>(null);
 
+  const batchOptions = useMemo(
+    () =>
+      userProfile?.universityId
+        ? [
+            {
+              id: userProfile.batch,
+              label: userProfile.cohortName || BATCH_LABEL_MAP[userProfile.batch],
+              tagline: userProfile.branchName || 'Your registered cohort',
+              gradient: 'from-emerald-500 to-teal-500',
+            },
+          ]
+        : BATCH_LIST,
+    [userProfile]
+  );
+
   useEffect(() => {
     return subscribeNotificationPermission((next) => {
       setNotifPermission(next);
@@ -284,16 +304,25 @@ export default function App() {
 
       setProfileLoading(true);
       try {
-        const [profile, adminFlag] = await Promise.all([
-          fetchUserPrivate(nextUser.uid),
-          checkIsUserAdmin(nextUser),
-        ]);
+        const profile = await fetchUserPrivate(nextUser.uid);
+        const adminFlag = await checkIsUserAdmin(nextUser, profile?.batch);
+        if (profile?.cohortName) registerBatchLabel(profile.batch, profile.cohortName);
         setUserProfile(profile);
         setIsAdmin(adminFlag);
         const urlInvite = parseBatchFromQuery() || readStoredInvitedBatch();
         if (urlInvite) {
+          if (!isConfiguredBatch(urlInvite)) {
+            const inviteDetails = await fetchBatchInstitution(urlInvite);
+            if (inviteDetails) {
+              registerBatchLabel(urlInvite, inviteDetails.cohortName);
+            }
+          }
           setInvitedBatch(urlInvite);
-          setActiveBatch(urlInvite);
+          setActiveBatch(
+            isBuiltInBatch(urlInvite) || !profile || profile.batch === urlInvite || adminFlag
+              ? urlInvite
+              : profile.batch
+          );
         } else if (profile?.batch) {
           setActiveBatch(profile.batch);
         }
@@ -341,6 +370,7 @@ export default function App() {
     try {
       const targetBatch = invitedBatch || batch;
       const saved = await upsertUserRecords(user, targetBatch);
+      if (saved.cohortName) registerBatchLabel(saved.batch, saved.cohortName);
       setUserProfile(saved);
       setActiveBatch(targetBatch);
       clearInvitedBatch();
@@ -353,6 +383,25 @@ export default function App() {
     } finally {
       setSavingOnboarding(false);
     }
+  };
+
+  const handleCreateUniversitySetup = async (setup: Parameters<typeof createUniversitySetup>[1]) => {
+    if (!user) throw new Error('Sign in before creating a university setup.');
+    setSavingOnboarding(true);
+    setOnboardingError(null);
+    try {
+      const saved = await createUniversitySetup(user, setup);
+      registerBatchLabel(saved.batch, saved.cohortName || saved.branchName || saved.batch);
+      return saved;
+    } finally {
+      setSavingOnboarding(false);
+    }
+  };
+
+  const completeUniversitySetup = (profile: UserPrivateDoc) => {
+    setUserProfile(profile);
+    setActiveBatch(profile.batch);
+    setIsAdmin(true);
   };
 
   const handleChangeHomeBatch = async (batch: BatchId) => {
@@ -773,12 +822,20 @@ export default function App() {
   );
 
   const effectiveTimetableSlots = useMemo(
-    () => (timetableSlots.length > 0 ? timetableSlots : OFFICIAL_MASTER_TIMETABLES[activeBatch]),
+    () =>
+      timetableSlots.length > 0
+        ? timetableSlots
+        : OFFICIAL_MASTER_TIMETABLES[activeBatch] || [],
     [timetableSlots, activeBatch]
   );
 
   const effectiveSubjects = useMemo(
-    () => (subjects.length > 0 ? subjects : deriveDefaultSubjectsForBatch(activeBatch)),
+    () =>
+      subjects.length > 0
+        ? subjects
+        : isBuiltInBatch(activeBatch)
+          ? deriveDefaultSubjectsForBatch(activeBatch)
+          : [],
     [subjects, activeBatch]
   );
 
@@ -1216,6 +1273,18 @@ export default function App() {
   }
 
   if (!userProfile) {
+    if (!invitedBatch && !chooseBuiltInBatch) {
+      return (
+        <UniversitySetupScreen
+          userName={user.displayName || user.email || 'Admin'}
+          saving={savingOnboarding}
+          error={onboardingError}
+          onCreate={handleCreateUniversitySetup}
+          onComplete={completeUniversitySetup}
+          onChooseBuiltIn={() => setChooseBuiltInBatch(true)}
+        />
+      );
+    }
     return (
       <BatchOnboarding
         userName={user.displayName || user.email || 'Student'}
@@ -1346,7 +1415,7 @@ export default function App() {
         {/* Workspace Toolbar: Batch Switcher + Account / Install */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-1 rounded-2xl border border-white/10 bg-white/[0.03] p-1 overflow-x-auto">
-            {BATCH_LIST.map((b) => {
+            {batchOptions.map((b) => {
               const active = activeBatch === b.id;
               return (
                 <button
@@ -2124,6 +2193,7 @@ export default function App() {
           <TimetableView
             batch={activeBatch}
             homeBatch={userProfile.batch}
+            universityName={userProfile.universityName}
             slots={effectiveTimetableSlots}
             usingCloudOverride={timetableSlots.length > 0}
             isAdmin={isAdmin}
@@ -2139,6 +2209,7 @@ export default function App() {
         {activeView === 'alerts' && (
           <NotificationSettingsView
             homeBatch={userProfile.batch}
+            batchOptions={batchOptions}
             isAdmin={isAdmin}
             prefs={prefs}
             permission={notifPermission}
@@ -2155,6 +2226,9 @@ export default function App() {
             adminUid={user.uid}
             adminEmail={user.email || ''}
             activeBatch={activeBatch}
+            batchOptions={batchOptions}
+            tenantScoped={Boolean(userProfile.universityId)}
+            universityName={userProfile.universityName || ''}
             onChangeBatch={setActiveBatch}
             timetableSlots={timetableSlots}
             subjects={subjects}

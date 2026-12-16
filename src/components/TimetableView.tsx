@@ -32,6 +32,7 @@ import {
 interface TimetableViewProps {
   batch: BatchId;
   homeBatch: BatchId;
+  universityName?: string;
   slots: TimetableSlotDoc[];
   usingCloudOverride: boolean;
   isAdmin: boolean;
@@ -91,6 +92,7 @@ function buildDayRowCells(daySlots: TimetableSlotDoc[]): {
 export const TimetableView: React.FC<TimetableViewProps> = ({
   batch,
   homeBatch,
+  universityName,
   slots,
   usingCloudOverride,
   isAdmin,
@@ -102,7 +104,9 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
 }) => {
   const todayDay = getTodayDayOfWeek1to6();
   const [selectedDay, setSelectedDay] = useState<number>(todayDay);
-  const [layoutMode, setLayoutMode] = useState<'grid' | 'day'>('grid');
+  const [layoutMode, setLayoutMode] = useState<'grid' | 'day'>(() =>
+    OFFICIAL_TIMETABLE_PDFS[batch] ? 'grid' : 'day'
+  );
   const [showPdfModal, setShowPdfModal] = useState(false);
 
   const officialPdf = OFFICIAL_TIMETABLE_PDFS[batch];
@@ -160,13 +164,15 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
         <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
           <div className="min-w-0">
             <p className="text-xs font-semibold text-emerald-400">
-              {MASTER_TIMETABLE_META.institution} · {BATCH_LABEL_MAP[batch]}
+              {universityName || MASTER_TIMETABLE_META.institution} · {BATCH_LABEL_MAP[batch]}
             </p>
             <h2 className="mt-1 text-2xl sm:text-3xl font-bold text-white">
-              {MASTER_TIMETABLE_META.title}
+              {officialPdf ? MASTER_TIMETABLE_META.title : 'Weekly Timetable'}
             </h2>
             <p className="mt-1.5 text-xs sm:text-sm text-white/60">
-              {officialPdf.streamSubtitle} · {MASTER_TIMETABLE_META.reference}
+              {officialPdf
+                ? `${officialPdf.streamSubtitle} · ${MASTER_TIMETABLE_META.reference}`
+                : 'Your university schedule'}
             </p>
             {usingCloudOverride && (
               <p className="mt-1 text-xs text-sky-400">
@@ -176,23 +182,23 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-            <button
+            {officialPdf && <button
               type="button"
               onClick={() => setShowPdfModal(true)}
               className="inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-white/15 bg-white/[0.05] px-3.5 text-xs font-semibold text-white/85 transition hover:bg-white/10 whitespace-nowrap"
             >
               <FileText className="h-4 w-4 text-sky-400" />
               <span>Original PDF</span>
-            </button>
+            </button>}
 
-            <a
+            {officialPdf && <a
               href={officialPdf.url}
               download
               className="inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-white/15 bg-white/[0.05] px-3.5 text-xs font-semibold text-white/85 transition hover:bg-white/10 whitespace-nowrap"
             >
               <Download className="h-4 w-4 text-emerald-400" />
               <span>Download</span>
-            </a>
+            </a>}
 
             {isAdmin && (
               <button
@@ -211,7 +217,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
         <div className="mt-5 flex flex-col md:flex-row md:items-center justify-between gap-4 border-t border-white/10 pt-4">
           {/* Course Legend */}
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-white/70">
-            {MASTER_TIMETABLE_META.legend.map((item) => {
+            {officialPdf && MASTER_TIMETABLE_META.legend.map((item) => {
               const style = CATEGORY_STYLES[item.category];
               return (
                 <div key={item.code} className="flex items-center gap-1.5">
@@ -225,7 +231,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
 
           {/* Segmented Layout Switcher */}
           <div className="inline-flex items-center gap-1 rounded-xl border border-white/10 bg-white/[0.04] p-1 self-start md:self-auto shrink-0">
-            <button
+            {officialPdf && <button
               type="button"
               onClick={() => setLayoutMode('grid')}
               className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition whitespace-nowrap ${
@@ -236,7 +242,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
             >
               <Grid3X3 className="h-3.5 w-3.5" />
               <span>Master Grid</span>
-            </button>
+            </button>}
             <button
               type="button"
               onClick={() => setLayoutMode('day')}
@@ -621,7 +627,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
       )}
 
       {/* Official PDF Viewer Modal */}
-      {showPdfModal && (
+      {showPdfModal && officialPdf && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-3 sm:p-6">
           <div className="glass-card-elevated flex h-[88dvh] w-full max-w-5xl flex-col rounded-2xl overflow-hidden">
             <div className="flex items-center justify-between gap-4 border-b border-white/10 px-5 py-3.5">

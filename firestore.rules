@@ -64,7 +64,15 @@ service cloud.firestore {
     }
 
     function isValidBatch(batch) {
-      return batch is string && batch in ['BSC_BED', 'BCOM_BED', 'BA_BED'];
+      return isValidId(batch) &&
+        (!exists(/databases/$(database)/documents/batches/$(batch)) ||
+          get(/databases/$(database)/documents/batches/$(batch)).data.active == true);
+    }
+
+    function isValidUserBatch(batch) {
+      return isValidId(batch) &&
+        (!existsAfter(/databases/$(database)/documents/batches/$(batch)) ||
+          getAfter(/databases/$(database)/documents/batches/$(batch)).data.active == true);
     }
 
     function isValidString(val, minLen, maxLen) {
@@ -92,8 +100,25 @@ service cloud.firestore {
         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.batch == batchId;
     }
 
+    function isBatchAdmin(batchId) {
+      return isAdmin() || (
+        isVerifiedUser() &&
+        isValidId(batchId) &&
+        exists(/databases/$(database)/documents/batches/$(batchId)) &&
+        get(/databases/$(database)/documents/batches/$(batchId)).data.ownerUid == request.auth.uid
+      );
+    }
+
+    function canReadBatch(batchId) {
+      return isSignedIn() && (
+        batchId in ['BSC_BED', 'BCOM_BED', 'BA_BED'] ||
+        isBatchMember(batchId) ||
+        isBatchAdmin(batchId)
+      );
+    }
+
     function canWriteBatch(batchId) {
-      return isAdmin() || isBatchMember(batchId);
+      return isBatchAdmin(batchId) || isBatchMember(batchId);
     }
 
     // -------------------------------------------------------------------------
@@ -101,23 +126,46 @@ service cloud.firestore {
     // -------------------------------------------------------------------------
     function isValidUserPrivate(data, userId) {
       return data.keys().hasAll(['uid', 'displayName', 'email', 'batch', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['uid', 'displayName', 'email', 'batch', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'uid', 'displayName', 'email', 'batch', 'universityId', 'universityName',
+          'departmentId', 'departmentName', 'branchId', 'branchName', 'cohortName',
+          'createdAt', 'updatedAt'
+        ]) &&
         data.uid == userId &&
         isValidId(data.uid) &&
         isValidString(data.displayName, 1, 80) &&
         isValidString(data.email, 3, 160) &&
-        isValidBatch(data.batch) &&
+        isValidUserBatch(data.batch) &&
+        (!data.keys().hasAny([
+          'universityId', 'universityName', 'departmentId', 'departmentName',
+          'branchId', 'branchName', 'cohortName'
+        ]) ||
+          (data.keys().hasAll([
+            'universityId', 'universityName', 'departmentId', 'departmentName',
+            'branchId', 'branchName', 'cohortName'
+          ]) &&
+          isValidId(data.universityId) &&
+          getAfter(/databases/$(database)/documents/batches/$(data.batch)).data.universityId == data.universityId &&
+          data.universityName == getAfter(/databases/$(database)/documents/batches/$(data.batch)).data.universityName &&
+          data.departmentId == getAfter(/databases/$(database)/documents/batches/$(data.batch)).data.departmentId &&
+          data.departmentName == getAfter(/databases/$(database)/documents/batches/$(data.batch)).data.departmentName &&
+          data.branchId == getAfter(/databases/$(database)/documents/batches/$(data.batch)).data.branchId &&
+          data.branchName == getAfter(/databases/$(database)/documents/batches/$(data.batch)).data.branchName &&
+          data.cohortName == getAfter(/databases/$(database)/documents/batches/$(data.batch)).data.cohortName)) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
 
     function isValidUserPublic(data, userId) {
       return data.keys().hasAll(['uid', 'displayName', 'batch', 'updatedAt']) &&
-        data.keys().hasOnly(['uid', 'displayName', 'batch', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'batch', 'universityId', 'updatedAt']) &&
         data.uid == userId &&
         isValidId(data.uid) &&
         isValidString(data.displayName, 1, 80) &&
-        isValidBatch(data.batch) &&
+        isValidUserBatch(data.batch) &&
+        (!data.keys().hasAny(['universityId']) ||
+          (isValidId(data.universityId) &&
+          getAfter(/databases/$(database)/documents/batches/$(data.batch)).data.universityId == data.universityId)) &&
         data.updatedAt is timestamp;
     }
 
@@ -272,12 +320,96 @@ service cloud.firestore {
         data.createdAt is timestamp;
     }
 
+    match /universities/{universityId} {
+      allow get: if isSignedIn();
+
+      allow create: if isVerifiedUser() &&
+        isValidId(universityId) &&
+        incoming().keys().hasOnly(['id', 'name', 'ownerUid', 'createdAt']) &&
+        incoming().id == universityId &&
+        isValidString(incoming().name, 2, 120) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().createdAt == request.time;
+
+      allow update, delete: if false;
+
+      match /departments/{departmentId} {
+        allow get: if isSignedIn();
+        allow create: if isVerifiedUser() &&
+          isValidId(universityId) &&
+          isValidId(departmentId) &&
+          existsAfter(/databases/$(database)/documents/universities/$(universityId)) &&
+          getAfter(/databases/$(database)/documents/universities/$(universityId)).data.ownerUid == request.auth.uid &&
+          incoming().keys().hasOnly(['id', 'universityId', 'name', 'createdByUid', 'createdAt']) &&
+          incoming().id == departmentId &&
+          incoming().universityId == universityId &&
+          isValidString(incoming().name, 2, 100) &&
+          incoming().createdByUid == request.auth.uid &&
+          incoming().createdAt == request.time;
+        allow update, delete: if false;
+      }
+
+      match /branches/{branchId} {
+        allow get: if isSignedIn();
+        allow create: if isVerifiedUser() &&
+          isValidId(universityId) &&
+          isValidId(branchId) &&
+          existsAfter(/databases/$(database)/documents/universities/$(universityId)) &&
+          getAfter(/databases/$(database)/documents/universities/$(universityId)).data.ownerUid == request.auth.uid &&
+          incoming().keys().hasOnly([
+            'id', 'universityId', 'departmentId', 'name', 'createdByUid', 'createdAt'
+          ]) &&
+          incoming().id == branchId &&
+          incoming().universityId == universityId &&
+          isValidId(incoming().departmentId) &&
+          existsAfter(/databases/$(database)/documents/universities/$(universityId)/departments/$(incoming().departmentId)) &&
+          isValidString(incoming().name, 2, 100) &&
+          incoming().createdByUid == request.auth.uid &&
+          incoming().createdAt == request.time;
+        allow update, delete: if false;
+      }
+    }
+
+    match /batches/{batchId} {
+      allow get: if isSignedIn() && isValidId(batchId) && resource.data.active == true;
+      allow list: if false;
+      allow create: if isVerifiedUser() &&
+        isValidId(batchId) &&
+        incoming().keys().hasOnly([
+          'id', 'universityId', 'universityName', 'departmentId', 'departmentName',
+          'branchId', 'branchName', 'cohortName', 'ownerUid', 'active', 'createdAt'
+        ]) &&
+        incoming().id == batchId &&
+        isValidId(incoming().universityId) &&
+        existsAfter(/databases/$(database)/documents/universities/$(incoming().universityId)) &&
+        getAfter(/databases/$(database)/documents/universities/$(incoming().universityId)).data.ownerUid == request.auth.uid &&
+        incoming().universityName == getAfter(/databases/$(database)/documents/universities/$(incoming().universityId)).data.name &&
+        isValidId(incoming().departmentId) &&
+        existsAfter(/databases/$(database)/documents/universities/$(incoming().universityId)/departments/$(incoming().departmentId)) &&
+        getAfter(/databases/$(database)/documents/universities/$(incoming().universityId)/departments/$(incoming().departmentId)).data.universityId == incoming().universityId &&
+        incoming().departmentName == getAfter(/databases/$(database)/documents/universities/$(incoming().universityId)/departments/$(incoming().departmentId)).data.name &&
+        isValidId(incoming().branchId) &&
+        existsAfter(/databases/$(database)/documents/universities/$(incoming().universityId)/branches/$(incoming().branchId)) &&
+        getAfter(/databases/$(database)/documents/universities/$(incoming().universityId)/branches/$(incoming().branchId)).data.universityId == incoming().universityId &&
+        getAfter(/databases/$(database)/documents/universities/$(incoming().universityId)/branches/$(incoming().branchId)).data.departmentId == incoming().departmentId &&
+        incoming().branchName == getAfter(/databases/$(database)/documents/universities/$(incoming().universityId)/branches/$(incoming().branchId)).data.name &&
+        isValidString(incoming().universityName, 2, 120) &&
+        isValidString(incoming().departmentName, 2, 100) &&
+        isValidString(incoming().branchName, 2, 100) &&
+        isValidString(incoming().cohortName, 2, 80) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().active == true &&
+        incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
     // -------------------------------------------------------------------------
     // /users/{userId} — Private PII (Batch locked after registration; Admin can reassign)
     // -------------------------------------------------------------------------
     match /users/{userId} {
-      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
-      allow list: if isAdmin();
+      allow get: if isSignedIn() && isValidId(userId) &&
+        (isOwner(userId) || isAdmin() || isBatchAdmin(resource.data.batch));
+      allow list: if isAdmin() || (isSignedIn() && isBatchAdmin(resource.data.batch));
 
       allow create: if isVerifiedUser() &&
         isValidId(userId) &&
@@ -298,6 +430,10 @@ service cloud.firestore {
             isAdmin() &&
             incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'batch', 'updatedAt'])
           ) || (
+            isBatchAdmin(existing().batch) &&
+            incoming().batch == existing().batch &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt'])
+          ) || (
             isOwner(userId) &&
             incoming().batch == existing().batch &&
             incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt'])
@@ -312,7 +448,9 @@ service cloud.firestore {
     // -------------------------------------------------------------------------
     match /userProfiles/{userId} {
       allow get: if isSignedIn() && isValidId(userId);
-      allow list: if isSignedIn() && resource.data.batch in ['BSC_BED', 'BCOM_BED', 'BA_BED'];
+      allow list: if isSignedIn() &&
+        (resource.data.batch in ['BSC_BED', 'BCOM_BED', 'BA_BED'] ||
+         isBatchAdmin(resource.data.batch));
 
       allow create: if isVerifiedUser() &&
         isValidId(userId) &&
@@ -328,6 +466,10 @@ service cloud.firestore {
           (
             isAdmin() &&
             incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'batch', 'updatedAt'])
+          ) || (
+            isBatchAdmin(existing().batch) &&
+            incoming().batch == existing().batch &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt'])
           ) || (
             isOwner(userId) &&
             incoming().batch == existing().batch &&
@@ -416,16 +558,16 @@ service cloud.firestore {
     // /batches/{batchId}/rooms/{roomId} — Multi-Room Proposals & Approved Live Rooms
     // -------------------------------------------------------------------------
     match /batches/{batchId}/rooms/{roomId} {
-      allow get: if isSignedIn() && isValidBatch(batchId) && isValidId(roomId) && (
+      allow get: if canReadBatch(batchId) && isValidBatch(batchId) && isValidId(roomId) && (
         resource.data.status == 'approved' ||
         resource.data.proposedByUid == request.auth.uid ||
-        isAdmin()
+        isBatchAdmin(batchId)
       );
 
-      allow list: if isSignedIn() && isValidBatch(batchId) && (
+      allow list: if canReadBatch(batchId) && isValidBatch(batchId) && (
         resource.data.status == 'approved' ||
         resource.data.proposedByUid == request.auth.uid ||
-        (resource.data.batch == batchId && isAdmin())
+        (resource.data.batch == batchId && isBatchAdmin(batchId))
       );
 
       allow create: if isVerifiedUser() &&
@@ -436,7 +578,7 @@ service cloud.firestore {
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time && (
           (
-            isAdmin() &&
+            isBatchAdmin(batchId) &&
             incoming().status in ['pending', 'approved']
           ) || (
             isBatchMember(batchId) &&
@@ -459,10 +601,10 @@ service cloud.firestore {
           'name', 'subjectGroup', 'location', 'capacity',
           'status', 'approvedByUid', 'approvedByName', 'updatedAt'
         ]) &&
-        isAdmin();
+        isBatchAdmin(batchId);
 
       allow delete: if isVerifiedUser() && isValidBatch(batchId) && isValidId(roomId) && (
-        isAdmin() || (
+        isBatchAdmin(batchId) || (
           existing().proposedByUid == request.auth.uid &&
           existing().status == 'pending'
         )
@@ -473,8 +615,8 @@ service cloud.firestore {
     // /batches/{batchId}/subjects/{subjectId} — Batch Subjects (Admin Managed)
     // -------------------------------------------------------------------------
     match /batches/{batchId}/subjects/{subjectId} {
-      allow get: if isSignedIn() && isValidBatch(batchId) && isValidId(subjectId);
-      allow list: if isSignedIn() && isValidBatch(batchId) && resource.data.batch == batchId;
+      allow get: if canReadBatch(batchId) && isValidBatch(batchId) && isValidId(subjectId);
+      allow list: if canReadBatch(batchId) && isValidBatch(batchId) && resource.data.batch == batchId;
 
       allow create: if isVerifiedUser() &&
         isValidBatch(batchId) &&
@@ -483,7 +625,7 @@ service cloud.firestore {
         incoming().createdByUid == request.auth.uid &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
-        isAdmin();
+        isBatchAdmin(batchId);
 
       allow update: if isVerifiedUser() &&
         isValidBatch(batchId) &&
@@ -494,17 +636,17 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
         incoming().diff(existing()).affectedKeys().hasOnly(['name', 'code', 'defaultTeacher', 'updatedAt']) &&
-        isAdmin();
+        isBatchAdmin(batchId);
 
-      allow delete: if isVerifiedUser() && isValidBatch(batchId) && isValidId(subjectId) && isAdmin();
+      allow delete: if isVerifiedUser() && isValidBatch(batchId) && isValidId(subjectId) && isBatchAdmin(batchId);
     }
 
     // -------------------------------------------------------------------------
     // /batches/{batchId}/timetableSlots/{slotId} — Weekly Schedule (Admin Managed)
     // -------------------------------------------------------------------------
     match /batches/{batchId}/timetableSlots/{slotId} {
-      allow get: if isSignedIn() && isValidBatch(batchId) && isValidId(slotId);
-      allow list: if isSignedIn() && isValidBatch(batchId) && resource.data.batch == batchId;
+      allow get: if canReadBatch(batchId) && isValidBatch(batchId) && isValidId(slotId);
+      allow list: if canReadBatch(batchId) && isValidBatch(batchId) && resource.data.batch == batchId;
 
       allow create: if isVerifiedUser() &&
         isValidBatch(batchId) &&
@@ -512,7 +654,7 @@ service cloud.firestore {
         isValidTimetableSlot(incoming(), batchId) &&
         incoming().updatedByUid == request.auth.uid &&
         incoming().updatedAt == request.time &&
-        isAdmin();
+        isBatchAdmin(batchId);
 
       allow update: if isVerifiedUser() &&
         isValidBatch(batchId) &&
@@ -525,9 +667,9 @@ service cloud.firestore {
           'dayOfWeek', 'startTime', 'endTime', 'subjectName',
           'subjectCode', 'teacherName', 'roomLabel', 'updatedByUid', 'updatedAt'
         ]) &&
-        isAdmin();
+        isBatchAdmin(batchId);
 
-      allow delete: if isVerifiedUser() && isValidBatch(batchId) && isValidId(slotId) && isAdmin();
+      allow delete: if isVerifiedUser() && isValidBatch(batchId) && isValidId(slotId) && isBatchAdmin(batchId);
     }
 
     // -------------------------------------------------------------------------
@@ -535,8 +677,8 @@ service cloud.firestore {
     // Viewable by all students; Writable ONLY by registered batch members or admins
     // -------------------------------------------------------------------------
     match /batches/{batchId}/sessions/{sessionId} {
-      allow get: if isSignedIn() && isValidBatch(batchId) && isValidId(sessionId);
-      allow list: if isSignedIn() && isValidBatch(batchId) && resource.data.startedAt >= timestamp.value(0);
+      allow get: if canReadBatch(batchId) && isValidBatch(batchId) && isValidId(sessionId);
+      allow list: if canReadBatch(batchId) && isValidBatch(batchId) && resource.data.startedAt >= timestamp.value(0);
 
       allow create: if isVerifiedUser() &&
         isValidBatch(batchId) &&
@@ -563,7 +705,7 @@ service cloud.firestore {
         incoming().startedAt == existing().startedAt &&
         incoming().updatedAt == request.time && (
           // Tier 1: Verified Admin override (including correcting ended/false_alarm sessions)
-          isAdmin() || (
+          isBatchAdmin(batchId) || (
             // Tier 2: Registered member of THIS batch only, strictly while session is live
             isBatchMember(batchId) &&
             existing().status == 'live' && (
@@ -626,14 +768,14 @@ service cloud.firestore {
           )
         );
 
-      allow delete: if isVerifiedUser() && isValidBatch(batchId) && isValidId(sessionId) && isAdmin();
+      allow delete: if isVerifiedUser() && isValidBatch(batchId) && isValidId(sessionId) && isBatchAdmin(batchId);
 
       // -----------------------------------------------------------------------
       // /batches/{batchId}/sessions/{sessionId}/votes/{voterUid} — Anti-Prank Votes
       // -----------------------------------------------------------------------
       match /votes/{voterUid} {
-        allow get: if isSignedIn() && isValidBatch(batchId) && isValidId(sessionId) && isValidId(voterUid) && (isOwner(voterUid) || isAdmin());
-        allow list: if isAdmin();
+        allow get: if canReadBatch(batchId) && isValidBatch(batchId) && isValidId(sessionId) && isValidId(voterUid) && (isOwner(voterUid) || isBatchAdmin(batchId));
+        allow list: if isBatchAdmin(batchId);
 
         allow create: if isVerifiedUser() &&
           isValidBatch(batchId) &&
@@ -647,7 +789,7 @@ service cloud.firestore {
           getAfter(/databases/$(database)/documents/batches/$(batchId)/sessions/$(sessionId)).data.updatedAt == request.time;
 
         allow update: if false;
-        allow delete: if isVerifiedUser() && isValidBatch(batchId) && isValidId(sessionId) && isValidId(voterUid) && isAdmin();
+        allow delete: if isVerifiedUser() && isValidBatch(batchId) && isValidId(sessionId) && isValidId(voterUid) && isBatchAdmin(batchId);
       }
     }
   }

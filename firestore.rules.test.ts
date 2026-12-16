@@ -1,6 +1,6 @@
 /**
- * Security Rules Verification Spec for ClassBell (Dirty Dozen Adversarial Suite)
- * Validates all 12 adversarial payloads against firestore.rules when run with the Firebase Rules Emulator.
+ * Security Rules Verification Spec for ClassBell (Tenant-Aware Adversarial Suite)
+ * Validates adversarial payloads against firestore.rules when run with the Firebase Rules Emulator.
  */
 
 export interface AdversarialTestCase {
@@ -176,6 +176,36 @@ export const DIRTY_DOZEN_CASES: AdversarialTestCase[] = [
       tags: ['unauthorized_tag'],
       note: 'x'.repeat(5000),
       updatedAt: 'SERVER_TIMESTAMP',
+    },
+    expectedResult: 'PERMISSION_DENIED',
+  },
+  {
+    id: 13,
+    name: 'Cohort Directory Enumeration',
+    actor: 'studentA',
+    operation: 'list',
+    path: '/batches',
+    expectedResult: 'PERMISSION_DENIED',
+  },
+  {
+    id: 14,
+    name: 'Cross-University Session Read',
+    actor: 'studentA',
+    operation: 'get',
+    path: '/batches/other_university_cohort/sessions/private_session',
+    expectedResult: 'PERMISSION_DENIED',
+  },
+  {
+    id: 15,
+    name: 'University Owner Spoofing',
+    actor: 'studentA',
+    operation: 'create',
+    path: '/universities/forged_university',
+    payload: {
+      id: 'forged_university',
+      name: 'Forged University',
+      ownerUid: 'studentB',
+      createdAt: 'SERVER_TIMESTAMP',
     },
     expectedResult: 'PERMISSION_DENIED',
   },
